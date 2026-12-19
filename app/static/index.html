@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Movie Listener</title>
+<title>BackScore</title>
 <link rel="icon" href="/static/icons/favicon-64.png" type="image/png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Movie Listener" id="apple-title">
+<meta name="apple-mobile-web-app-title" content="BackScore" id="apple-title">
 <style>
   :root { --bg:#14161a; --panel:#1d2026; --line:#2c3038; --text:#e8e6e3; --dim:#9aa0a8; --accent:#e0a84f; }
   * { box-sizing: border-box; }
@@ -299,7 +299,7 @@
 <body>
 <header>
   <button id="appback" title="Back" aria-label="Back">‹</button>
-  <h1>🎧 <span id="appname">Movie Listener</span></h1>
+  <h1>🎧 <span id="appname">BackScore</span></h1>
   <nav class="tabs" id="tabs" hidden>
     <button data-sec="movies">Movies</button><button data-sec="tv">TV Shows</button>
   </nav>
@@ -424,7 +424,7 @@ const enc = encodeURIComponent;
 let library = [];        // movies
 let shows = [];          // TV shows
 let section = "movies";  // which tab is showing: "movies" or "tv"
-let appName = "Movie Listener";
+let appName = "BackScore";
 const DEFAULT_CAT = "Other";
 const catOf = m => m.category || DEFAULT_CAT;
 // TV category folders: "shows" -> "General", "shows-horror" -> "Horror", "shows-kids" -> "Kids".

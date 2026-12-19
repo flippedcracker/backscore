@@ -1,4 +1,4 @@
-# Movie Listener
+# BackScore
 
 A small web app that lets you browse your existing movie files and listen to
 just the audio. Nothing is converted ahead of time: when you press play,
@@ -86,29 +86,35 @@ mounted and has shows in it.
 
 ## Run on Unraid
 
-1. Copy the **whole** `movie-listener` folder to the server, e.g.
-   `/mnt/user/appdata/movie-listener-src`. The build needs `app/` and
+1. Copy the **whole** `backscore` folder to the server, e.g.
+   `/mnt/user/appdata/backscore-src`. The build needs `app/` and
    `requirements.txt` as well as the Dockerfile and compose file.
 2. In `docker-compose.yml`, change `/mnt/user/Movies` to your movie share.
    To expose several shares, add more lines, e.g. `- /mnt/user/TV:/media/TV:ro`.
 3. From an Unraid terminal:
 
    ```
-   cd /mnt/user/appdata/movie-listener-src
+   cd /mnt/user/appdata/backscore-src
    docker compose up -d --build
    ```
 
    (Or install the "Docker Compose Manager" plugin and point a stack at this folder.)
 4. Open `http://<unraid-ip>:8095`.
 
-Without compose: `docker build -t movie-listener .` then
-`docker run -d --name movie-listener -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/movie-listener/cache:/cache -v /mnt/user/appdata/movie-listener/data:/data --restart unless-stopped movie-listener`.
+**Upgrading from "Movie Listener":** the container, image and appdata folder
+are now called `backscore`. Remove the old container first so port 8095 is
+free (`docker rm -f movie-listener`), then start BackScore as above. The old
+`/mnt/user/appdata/movie-listener` folder only held the cache and can be
+deleted; BackScore rebuilds it on its first scan.
+
+Without compose: `docker build -t backscore .` then
+`docker run -d --name backscore -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/backscore/cache:/cache -v /mnt/user/appdata/backscore/data:/data --restart unless-stopped backscore`.
 
 ## Settings (environment variables)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APP_NAME` | `Movie Listener` | Name shown in the header and browser tab |
+| `APP_NAME` | `BackScore` | Name shown in the header and browser tab |
 | `MEDIA_DIR` | `/media` | Where the movie library is mounted inside the container |
 | `TV_DIR` | `/tv` | Where the TV library is mounted inside the container |
 | `AUDIO_BITRATE` | `192k` | MP3 bitrate sent to listeners |
@@ -183,7 +189,7 @@ audio requests don't round-trip through Authelia.
        include /config/nginx/authelia-location.conf;
        include /config/nginx/proxy.conf;
        include /config/nginx/resolver.conf;
-       set $upstream_app movie-listener;
+       set $upstream_app backscore;
        set $upstream_port 8080;
        set $upstream_proto http;
        proxy_pass $upstream_proto://$upstream_app:$upstream_port;
@@ -201,7 +207,7 @@ audio requests don't round-trip through Authelia.
            uri /api/authz/forward-auth
            copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
        }
-       reverse_proxy movie-listener:8080
+       reverse_proxy backscore:8080
    }
    ```
 
@@ -216,10 +222,8 @@ audio requests don't round-trip through Authelia.
 
 5. `docker compose up -d --build`. A **Sign in** button appears in the header.
 
-Profiles live in `/mnt/user/appdata/movie-listener/data/profiles.db`; include
-that folder in your appdata backup. (The cache moved to
-`/mnt/user/appdata/movie-listener/cache`; the old files in
-`appdata/movie-listener` can be deleted, they're rebuilt on the first scan.)
+Profiles live in `/mnt/user/appdata/backscore/data/profiles.db`; include
+that folder in your appdata backup.
 
 ## Library scans and poster caching
 

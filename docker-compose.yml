@@ -1,9 +1,9 @@
 services:
-  movie-listener:
+  backscore:
     build: .
-    image: movie-listener:latest
+    image: backscore:latest
     pull_policy: build
-    container_name: movie-listener
+    container_name: backscore
     ports:
       - "8095:8080"
     volumes:
@@ -12,12 +12,12 @@ services:
       # Your TV share (category folders such as shows, shows-horror, shows-kids), read-only.
       - /mnt/user/television:/tv:ro
       # Library index, resized posters, intro data (safe to delete; rebuilt automatically).
-      - /mnt/user/appdata/movie-listener/cache:/cache
+      - /mnt/user/appdata/backscore/cache:/cache
       # Profiles: each user's progress and favorites (keep and back up).
-      - /mnt/user/appdata/movie-listener/data:/data
+      - /mnt/user/appdata/backscore/data:/data
     environment:
       # The name shown in the header and browser tab.
-      - APP_NAME=Movie Listener
+      - APP_NAME=BackScore
       - AUDIO_BITRATE=192k
       # Rescan the library every N hours (0 = only at startup and when you press Rescan).
       - LIBRARY_RESCAN_HOURS=0
