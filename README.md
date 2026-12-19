@@ -159,6 +159,9 @@ progress stays in that browser only. Signed-in users get:
   episode, "Mark season listened", and ✓ badges in lists and posters. Shows
   get a ✓ once every episode is listened, or a bar for how far along you are.
 - **At a glance**: ♥ on favorite posters and in lists.
+- **Favorites section and filter**: a Favorites tile on the Movies and TV
+  pages lists all your favorites, and the ♥ button in the header narrows
+  categories, "All" and search to favorites only.
 - **Tidy Continue listening**: the × on an item removes it from the row until
   you play it again. Synced like everything else.
 

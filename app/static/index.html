@@ -22,7 +22,14 @@
   .standalone #appback.show { display:flex; align-items:center; justify-content:center; }
   .standalone button, .standalone .tile, .standalone .card, .standalone li { -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
   .tabs { display:flex; gap:4px; margin-left:12px; }
-  #viewmode { margin-left:auto; }
+  #favfilter { margin-left:auto; width:36px; height:34px; padding:0; display:flex; align-items:center; justify-content:center; }
+  #favfilter[hidden] { display:none; }
+  #favfilter[hidden] + #viewmode { margin-left:auto; }
+  #favfilter svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; }
+  #favfilter.on { background:var(--accent); border-color:var(--accent); color:var(--on-accent, #1b1b1b); }
+  #favfilter.on svg { fill:currentColor; }
+  h2 .more { float:right; text-transform:none; letter-spacing:0; font-size:13px; color:var(--accent); cursor:pointer; text-decoration:none; }
+  .tile.fav b::before { content:"♥ "; color:var(--accent); }
   #account { position:relative; order:5; }
   #account .signin { color:var(--text); text-decoration:none; font-weight:600; font-size:14px; padding:8px 14px; border-radius:8px; border:1px solid var(--line); }
   #account .signin:hover { background:rgba(255,255,255,.06); }
@@ -313,6 +320,7 @@
   <nav class="tabs" id="tabs" hidden>
     <button data-sec="movies">Movies</button><button data-sec="tv">TV Shows</button>
   </nav>
+  <button id="favfilter" hidden title="Show only favorites" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg></button>
   <div class="seg" id="viewmode">
     <button data-mode="list">List</button><button data-mode="posters">Posters</button>
   </div>
@@ -515,9 +523,15 @@ function subText(m, showCategory) {
           isDone(m.path) ? "✓ listened" : s > 5 ? "resume " + fmt(s) : ""].filter(Boolean).join(" · ");
 }
 
+function emptyNote(opts) {
+  const d = document.createElement("div"); d.className = "empty";
+  d.textContent = opts.empty || (favOnly() ? "No favorites here. Turn off the ♥ filter to see everything." : "Nothing here.");
+  return d;
+}
+
 function textList(movies, showCategory, opts = {}) {
   const ul = document.createElement("ul");
-  if (!movies.length) { ul.innerHTML = '<div class="empty">Nothing here.</div>'; return ul; }
+  if (!movies.length) { ul.append(emptyNote(opts)); return ul; }
   for (const m of movies) {
     const li = document.createElement("li");
     li.dataset.path = m.path;
@@ -535,7 +549,7 @@ function textList(movies, showCategory, opts = {}) {
 
 function posterGrid(movies, showCategory, opts = {}) {
   const grid = document.createElement("div"); grid.className = "posters";
-  if (!movies.length) { grid.innerHTML = '<div class="empty">Nothing here.</div>'; return grid; }
+  if (!movies.length) { grid.append(emptyNote(opts)); return grid; }
   for (const m of movies) {
     const card = document.createElement("div"); card.className = "card";
     card.dataset.path = m.path;
@@ -588,6 +602,30 @@ document.querySelectorAll("#viewmode button").forEach(b => b.onclick = () => {
 });
 setViewMode(viewMode);
 
+// ♥ filter: category, "All" and search lists show only favorites. Needs sign-in (favorites live on the server).
+const favOnly = () => !!me && localStorage.getItem("favOnly") === "1";
+const onlyFavs = list => favOnly() ? list.filter(m => isFav(m.path)) : list;
+const favLabel = label => favOnly() ? label + " ♥" : label;
+function renderFavFilter() {
+  const b = $("favfilter");
+  b.hidden = !me;
+  b.classList.toggle("on", favOnly());
+  b.setAttribute("aria-pressed", String(favOnly()));
+  b.title = favOnly() ? "Showing only favorites. Click to show everything" : "Show only favorites";
+}
+$("favfilter").onclick = () => {
+  localStorage.setItem("favOnly", favOnly() ? "" : "1");
+  renderFavFilter();
+  if ($("q").value.trim()) $("q").oninput(); else route();
+};
+
+function headingMore(text, linkText, go) {
+  const h = heading(text);
+  const a = document.createElement("a"); a.className = "more"; a.textContent = linkText; a.onclick = go;
+  h.append(a); return h;
+}
+const FAV_ROW = 8;
+
 function show(...nodes) { const v = $("view"); v.innerHTML = ""; v.append(...nodes); window.scrollTo(0, 0); }
 
 function setSection(sec) {
@@ -603,8 +641,8 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
 
 function tiles(entries, noun) {
   const grid = document.createElement("div"); grid.className = "tiles";
-  for (const [label, n, go] of entries) {
-    const t = document.createElement("button"); t.className = "tile";
+  for (const [label, n, go, cls] of entries) {
+    const t = document.createElement("button"); t.className = "tile" + (cls ? " " + cls : "");
     t.innerHTML = `<b></b><span>${plural(n, noun)}</span>`;
     t.querySelector("b").textContent = label; t.onclick = go; grid.append(t);
   }
@@ -620,11 +658,13 @@ function tvHome() {
     .filter(x => x.last && !isDismissed(x.sh)).sort((a, b) => b.last.at - a.last.at).slice(0, 8).map(x => x.sh);
   if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true, { dismissable: true }));
   const favShows = shows.filter(sh => isFav(sh.path));
-  if (favShows.length) nodes.push(heading("Favorites"), movieList(favShows, true));
+  if (favShows.length) nodes.push(favShows.length > FAV_ROW ? headingMore("Favorites", `See all ${favShows.length}`, favoriteShows) : heading("Favorites"),
+                                  movieList(favShows.slice(0, FAV_ROW), true));
   const counts = {};
   for (const sh of shows) counts[sh.category] = (counts[sh.category] || 0) + 1;
   const cats = Object.keys(counts).sort((a, b) => tvCatLabel(a).localeCompare(tvCatLabel(b)));
-  nodes.push(heading("Categories"), tiles([["All shows", shows.length, allShows],
+  nodes.push(heading("Categories"), tiles([...(me ? [["Favorites", favShows.length, favoriteShows, "fav"]] : []),
+    ["All shows", shows.length, allShows],
     ...cats.map(c => [tvCatLabel(c), counts[c], () => tvCategory(c)])], "show"));
   const links = document.createElement("div"); links.className = "links";
   const a = document.createElement("a"); a.textContent = "Rescan library"; a.onclick = () => rescan(a);
@@ -635,16 +675,16 @@ function tvHome() {
 
 function tvCategory(c) {
   $("q").value = "";
-  crumbs([["TV Shows", tvHome], [tvCatLabel(c)]]);
+  crumbs([["TV Shows", tvHome], [favLabel(tvCatLabel(c))]]);
   setHash("#tvcat=" + enc(c));
-  show(movieList(shows.filter(sh => sh.category === c), false));
+  show(movieList(onlyFavs(shows.filter(sh => sh.category === c)), false));
 }
 
 function allShows() {
   $("q").value = "";
-  crumbs([["TV Shows", tvHome], ["All shows"]]);
+  crumbs([["TV Shows", tvHome], [favLabel("All shows")]]);
   setHash("#tvall");
-  show(movieList(shows, true));
+  show(movieList(onlyFavs(shows), true));
 }
 
 function home() {
@@ -659,7 +699,8 @@ function home() {
     .slice(0, 8);
   if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true, { dismissable: true }));
   const favMovies = library.filter(m => isFav(m.path));
-  if (favMovies.length) nodes.push(heading("Favorites"), movieList(favMovies, true));
+  if (favMovies.length) nodes.push(favMovies.length > FAV_ROW ? headingMore("Favorites", `See all ${favMovies.length}`, favoriteMovies) : heading("Favorites"),
+                                   movieList(favMovies.slice(0, FAV_ROW), true));
 
   const counts = {};
   for (const m of library) counts[catOf(m)] = (counts[catOf(m)] || 0) + 1;
@@ -671,6 +712,7 @@ function home() {
     t.innerHTML = `<b></b><span>${n} movie${n === 1 ? "" : "s"}</span>`;
     t.querySelector("b").textContent = label; t.onclick = go; grid.append(t);
   };
+  if (me) { tile("Favorites", favMovies.length, favoriteMovies); grid.lastChild.classList.add("fav"); }
   tile("All movies", library.length, allMovies);
   cats.forEach(c => tile(c, counts[c], () => category(c)));
   nodes.push(grid);
@@ -687,16 +729,31 @@ function home() {
 
 function category(c) {
   $("q").value = "";
-  crumbs([["Movies", home], [c]]);
+  crumbs([["Movies", home], [favLabel(c)]]);
   setHash("#cat=" + enc(c));
-  show(movieList(library.filter(m => catOf(m) === c), false));
+  show(movieList(onlyFavs(library.filter(m => catOf(m) === c)), false));
+}
+
+function favoriteMovies() {
+  $("q").value = "";
+  crumbs([["Movies", home], ["Favorites"]]);
+  setHash("#fav");
+  show(movieList(library.filter(m => isFav(m.path)), true,
+                 { empty: me ? "No favorite movies yet. Use the ♥ on a movie to add it." : "Sign in to keep favorites." }));
+}
+function favoriteShows() {
+  $("q").value = "";
+  crumbs([["TV Shows", tvHome], ["Favorites"]]);
+  setHash("#tvfav");
+  show(movieList(shows.filter(sh => isFav(sh.path)), true,
+                 { empty: me ? "No favorite shows yet. Use the ♥ on a show to add it." : "Sign in to keep favorites." }));
 }
 
 function allMovies() {
   $("q").value = "";
-  crumbs([["Movies", home], ["All movies"]]);
+  crumbs([["Movies", home], [favLabel("All movies")]]);
   setHash("#all");
-  show(movieList(library, true));
+  show(movieList(onlyFavs(library), true));
 }
 
 async function browse(path) {
@@ -722,8 +779,8 @@ $("q").oninput = () => {
   const q = $("q").value.trim().toLowerCase();
   if (!q) return home();
   const pool = section === "tv" ? shows : library;
-  crumbs([[section === "tv" ? "TV Shows" : "Movies", home], [`Search: “${$("q").value.trim()}”`]]);
-  show(movieList(pool.filter(m => m.title.toLowerCase().includes(q)), true));
+  crumbs([[section === "tv" ? "TV Shows" : "Movies", home], [favLabel(`Search: “${$("q").value.trim()}”`)]]);
+  show(movieList(onlyFavs(pool.filter(m => m.title.toLowerCase().includes(q))), true));
 };
 
 // Resized, cache-forever image URL (v changes when the image file changes).
@@ -800,9 +857,11 @@ function underOverlay(view) {
 
 function route() {
   const h = location.hash.slice(1);
-  const tv = h === "tv" || h === "tvall" || h.startsWith("tvcat=") || h.startsWith("show=");
+  const tv = h === "tv" || h === "tvall" || h === "tvfav" || h.startsWith("tvcat=") || h.startsWith("show=");
   setSection(tv ? "tv" : "movies");
   if (h === "tvall") return allShows();
+  if (h === "tvfav") return favoriteShows();
+  if (h === "fav") return favoriteMovies();
   if (h.startsWith("tvcat=")) return tvCategory(decodeURIComponent(h.slice(6)));
   if (h.startsWith("show=")) { underOverlay(tvHome); return showDetails(decodeURIComponent(h.slice(5))); }
   if (h === "tv") return tvHome();
@@ -1503,6 +1562,7 @@ async function loadAccount() {
     localStorage.setItem("owner", "");
   }
   renderAccount();
+  renderFavFilter();
 }
 
 async function refreshState() {
