@@ -1,4 +1,4 @@
-# Movie Listener
+# BackScore
 
 A small web app that lets you browse your existing movie files and listen to
 just the audio. Nothing is converted ahead of time: when you press play,
@@ -86,34 +86,223 @@ mounted and has shows in it.
 
 ## Run on Unraid
 
-1. Copy the **whole** `movie-listener` folder to the server, e.g.
-   `/mnt/user/appdata/movie-listener-src`. The build needs `app/` and
-   `requirements.txt` as well as the Dockerfile and compose file.
+### As an Unraid app (template)
+
+The image is built by GitHub Actions and published to
+`ghcr.io/flippedcracker/backscore`. All settings are filled in through the
+Unraid template.
+
+1. From an Unraid terminal, fetch the template:
+
+   ```
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-BackScore.xml \
+     https://raw.githubusercontent.com/flippedcracker/backscore/main/unraid/backscore.xml
+   ```
+2. In the Unraid web UI: **Docker → Add Container**, pick **BackScore** from
+   the template list.
+3. Set **Movies** and **TV** to your shares. To turn on sign-in, set
+   **Sign-in** to `authelia` and fill in the Authelia addresses (see
+   [Profiles and sign-in](#profiles-and-sign-in-optional-authelia)). Advanced
+   settings (bitrate, rescan interval, session length) are under
+   **Show more settings**.
+4. **Apply**, then open `http://<unraid-ip>:8095`.
+
+To update, use **Check for Updates** on the Docker tab as with any other app.
+
+### With Docker Compose (build from source)
+
+1. Clone the repo onto the server, e.g. to `/mnt/user/appdata/backscore-src`.
 2. In `docker-compose.yml`, change `/mnt/user/Movies` to your movie share.
    To expose several shares, add more lines, e.g. `- /mnt/user/TV:/media/TV:ro`.
 3. From an Unraid terminal:
 
    ```
-   cd /mnt/user/appdata/movie-listener-src
+   cd /mnt/user/appdata/backscore-src
    docker compose up -d --build
    ```
 
    (Or install the "Docker Compose Manager" plugin and point a stack at this folder.)
 4. Open `http://<unraid-ip>:8095`.
 
-Without compose: `docker build -t movie-listener .` then
-`docker run -d --name movie-listener -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/movie-listener:/cache --restart unless-stopped movie-listener`.
+**Upgrading from "Movie Listener":** the container, image and appdata folder
+are now called `backscore`. Remove the old container first so port 8095 is
+free (`docker rm -f movie-listener`), then start BackScore as above. The old
+`/mnt/user/appdata/movie-listener` folder only held the cache and can be
+deleted; BackScore rebuilds it on its first scan.
+
+Without compose: `docker build -t backscore .` then
+`docker run -d --name backscore -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/backscore/cache:/cache -v /mnt/user/appdata/backscore/data:/data --restart unless-stopped backscore`.
 
 ## Settings (environment variables)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `APP_NAME` | `Movie Listener` | Name shown in the header and browser tab |
+| `APP_NAME` | `BackScore` | Name shown in the header and browser tab |
 | `MEDIA_DIR` | `/media` | Where the movie library is mounted inside the container |
 | `TV_DIR` | `/tv` | Where the TV library is mounted inside the container |
 | `AUDIO_BITRATE` | `192k` | MP3 bitrate sent to listeners |
 | `CACHE_DIR` | `/cache` | Where the library index and resized posters are kept |
 | `LIBRARY_RESCAN_HOURS` | `0` | Rescan automatically every N hours. `0` = only at startup and when you press Rescan |
+| `DATA_DIR` | `/data` | Where user profiles (`profiles.db`) and the session key are kept |
+| `AUTH_MODE` | `off` | `authelia` turns on optional sign-in (see below) |
+| `AUTHELIA_URL` | (empty) | Address BackScore uses to ask Authelia directly, e.g. `http://192.168.1.10:9091`. Set this for the no-proxy setup |
+| `AUTHELIA_PORTAL_URL` | `AUTHELIA_URL` | Authelia's public sign-in page, e.g. `https://auth.example.com` |
+| `APP_URL` | (from request) | BackScore's public address, e.g. `https://backscore.example.com` |
+| `AUTH_TRUSTED_PROXIES` | (empty) | Proxy setup only: comma-separated IPs/CIDRs of your reverse proxy |
+| `AUTH_LOGOUT_URL` | `<portal>/logout` when direct | Authelia logout page, e.g. `https://auth.example.com/logout` |
+| `AUTH_SESSION_DAYS` | `90` | How long a sign-in lasts on a device |
+| `AUTH_HEADER_USER` / `_NAME` / `_EMAIL` / `_GROUPS` | `Remote-User` … | Header names, if your proxy uses different ones |
+| `SESSION_SECRET` | (generated) | Key that signs session cookies. Generated into `/data/session.key` if not set |
+
+## Profiles and sign-in (optional, Authelia)
+
+Sign-in is optional. Anyone can still listen without an account; their
+progress stays in that browser only. Signed-in users get:
+
+- **Resume across devices**: positions and "listened" marks sync to the server.
+- **Favorites**: a heart on every movie and show, plus a Favorites row on each home page.
+- **Listened status**: a check button in the details overlay, a check on each
+  episode, "Mark season listened", and ✓ badges in lists and posters.
+
+The first time someone signs in on a device, whatever they had listened to
+anonymously there is added to their profile. Signing out clears that device.
+
+### How it works
+
+Only one path needs Authelia: **`/login`**. Every other page and stream stays
+open, so anonymous listening keeps working and audio never round-trips
+through Authelia. After `/login` confirms who you are, the app gives the
+browser its own signed cookie. There are two ways to wire up `/login`:
+
+- **Direct (simplest, works with a Cloudflare Tunnel).** BackScore asks
+  Authelia itself, the same check a reverse proxy would make. It forwards the
+  visitor's Authelia cookie to Authelia's `/api/authz/auth-request` endpoint.
+  If they're signed in, Authelia answers with their user name; if not, they're
+  sent to the Authelia portal and come straight back. No proxy is needed.
+  If the browser already has an Authelia session (for example because the
+  whole site sits behind Authelia), BackScore signs in automatically on page
+  load, without pressing **Sign in**.
+- **Behind a reverse proxy.** The proxy sends `/login` through Authelia and
+  passes the `Remote-User` headers; the app trusts them only from an IP in
+  `AUTH_TRUSTED_PROXIES`.
+
+### Setup: direct (Cloudflare Tunnel, no proxy)
+
+Needs BackScore and Authelia on subdomains of the same domain (Authelia's
+session cookie must cover both), e.g. `backscore.example.com` and
+`auth.example.com`.
+
+1. In `docker-compose.yml`, uncomment and fill in:
+
+   ```yaml
+   - AUTH_MODE=authelia
+   - AUTHELIA_URL=http://192.168.1.10:9091            # how BackScore reaches Authelia
+   - AUTHELIA_PORTAL_URL=https://auth.example.com     # Authelia's public address
+   - APP_URL=https://backscore.example.com            # BackScore's public address
+   ```
+
+   `AUTH_LOGOUT_URL` defaults to `<portal>/logout`, so it isn't needed here.
+2. Add a public hostname to the tunnel: `backscore.example.com` →
+   `http://<unraid-ip>:8095`.
+3. In Authelia's configuration, make sure the session cookie covers the parent
+   domain, and give BackScore's `/login` a sign-in policy. (A `bypass` there
+   would let the request through without a user, and sign-in would fail.)
+
+   ```yaml
+   session:
+     cookies:
+       - domain: example.com
+         authelia_url: https://auth.example.com
+   access_control:
+     rules:
+       - domain: backscore.example.com
+         resources: ['^/login([?].*)?$']
+         policy: one_factor
+       - domain: backscore.example.com
+         policy: bypass
+   ```
+
+   Restart Authelia after changing it.
+4. `docker compose up -d --build`, open `https://backscore.example.com` and
+   press **Sign in**.
+
+If it doesn't work, the page you land on says why (for example, Authelia
+can't be reached at `AUTHELIA_URL`, or the account isn't allowed).
+
+### Setup: behind a reverse proxy
+
+1. In `docker-compose.yml`, uncomment and fill in:
+
+   ```yaml
+   - AUTH_MODE=authelia
+   - AUTH_TRUSTED_PROXIES=172.18.0.0/16   # the proxy's Docker network or IP
+   - AUTH_LOGOUT_URL=https://auth.example.com/logout
+   ```
+
+   Keep `AUTH_TRUSTED_PROXIES` as narrow as you can (ideally just the proxy).
+   Anything in that range could claim to be any user on `/login`. To find the
+   proxy's network: `docker network inspect <network> | grep Subnet`.
+2. Make sure the container is reached **through the proxy** for sign-in
+   (e.g. `https://listen.example.com`). Signing in over `http://<ip>:8095`
+   directly is refused because the request doesn't come from the proxy.
+3. In Authelia's `access_control`, give the app's domain `one_factor` (or
+   `two_factor`) for `/login`, or for the whole domain; the app only asks on `/login`.
+
+   ```yaml
+   access_control:
+     rules:
+       - domain: listen.example.com
+         resources: ['^/login([?].*)?$']
+         policy: one_factor
+       - domain: listen.example.com
+         policy: bypass
+   ```
+
+4. Protect `/login` in the proxy:
+
+   **SWAG / Nginx Proxy** (`listen.subdomain.conf`): keep the normal
+   `location /` without Authelia, and add
+
+   ```nginx
+   location /login {
+       include /config/nginx/authelia-location.conf;
+       include /config/nginx/proxy.conf;
+       include /config/nginx/resolver.conf;
+       set $upstream_app backscore;
+       set $upstream_port 8080;
+       set $upstream_proto http;
+       proxy_pass $upstream_proto://$upstream_app:$upstream_port;
+   }
+   ```
+
+   (and `include /config/nginx/authelia-server.conf;` in the `server` block).
+
+   **Caddy**:
+
+   ```caddy
+   listen.example.com {
+       @login path /login
+       forward_auth @login authelia:9091 {
+           uri /api/authz/forward-auth
+           copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+       }
+       reverse_proxy backscore:8080
+   }
+   ```
+
+   **Traefik** (labels on this container):
+
+   ```yaml
+   - traefik.http.routers.listen.rule=Host(`listen.example.com`)
+   - traefik.http.routers.listen-login.rule=Host(`listen.example.com`) && Path(`/login`)
+   - traefik.http.routers.listen-login.middlewares=authelia@docker
+   - traefik.http.services.listen.loadbalancer.server.port=8080
+   ```
+
+5. `docker compose up -d --build`. A **Sign in** button appears in the header.
+
+Profiles live in `/mnt/user/appdata/backscore/data/profiles.db`; include
+that folder in your appdata backup.
 
 ## Library scans and poster caching
 

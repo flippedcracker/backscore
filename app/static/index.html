@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Movie Listener</title>
+<title>BackScore</title>
 <link rel="icon" href="/static/icons/favicon-64.png" type="image/png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Movie Listener" id="apple-title">
+<meta name="apple-mobile-web-app-title" content="BackScore" id="apple-title">
 <style>
   :root { --bg:#14161a; --panel:#1d2026; --line:#2c3038; --text:#e8e6e3; --dim:#9aa0a8; --accent:#e0a84f; }
   * { box-sizing: border-box; }
@@ -23,6 +23,17 @@
   .standalone button, .standalone .tile, .standalone .card, .standalone li { -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
   .tabs { display:flex; gap:4px; margin-left:12px; }
   #viewmode { margin-left:auto; }
+  #account { position:relative; order:5; }
+  #account .signin { color:var(--text); text-decoration:none; font-weight:600; font-size:14px; padding:8px 14px; border-radius:8px; border:1px solid var(--line); }
+  #account .signin:hover { background:rgba(255,255,255,.06); }
+  #account .avatar { width:36px; height:36px; padding:0; border-radius:50%; background:var(--accent); color:var(--on-accent, #1b1b1b); border:none; font-weight:700; font-size:13px; }
+  #account .menu { position:absolute; right:0; top:calc(100% + 8px); z-index:25; min-width:200px; background:#23262d; border:1px solid var(--line);
+                   border-radius:12px; padding:12px; box-shadow:0 14px 40px rgba(0,0,0,.5); }
+  #account .menu[hidden] { display:none; }
+  #account .who { font-weight:700; }
+  #account .menu .sub { color:var(--dim); font-size:12px; margin:2px 0 10px; overflow-wrap:anywhere; }
+  #account .menu button { width:100%; }
+  header #q { order:4; }
   .tabs button { background:none; border:none; color:var(--dim); font-weight:600; padding:8px 12px; border-radius:8px; }
   .tabs button:hover { color:var(--text); background:rgba(255,255,255,.06); }
   .tabs button.on { color:var(--text); background:rgba(255,255,255,.1); }
@@ -92,6 +103,23 @@
   .sheet .credits dt { color:var(--dim); }
   .sheet .credits dd { margin:0; color:#cfccc7; overflow-wrap:anywhere; }
   .muted { color:var(--dim); }
+  .roundbtn, .sheet .actions .roundbtn { width:46px; height:46px; padding:0; border-radius:50%; display:flex; align-items:center; justify-content:center;
+              background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.16); color:var(--text); }
+  .roundbtn svg, .sheet .actions .roundbtn svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .roundbtn svg.filled, .sheet .actions .roundbtn svg.filled { fill:currentColor; }
+  .roundbtn.on { color:var(--accent); border-color:color-mix(in srgb, var(--accent) 50%, transparent); }
+  .roundbtn:hover { background:rgba(255,255,255,.14); }
+  .ep-check { width:32px; height:32px; padding:0; flex:none; border-radius:50%; background:none; border:1px solid transparent; color:var(--dim);
+              display:flex; align-items:center; justify-content:center; opacity:0; }
+  .ep:hover .ep-check, .ep-check.on, .ep-check:focus-visible { opacity:1; }
+  .ep-check.on { color:var(--accent); }
+  .ep-check:hover { border-color:rgba(255,255,255,.2); }
+  .ep-check svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  @media (hover: none) { .ep-check { opacity:1; } }
+  .linkbtn { background:none; border:none; color:var(--dim); font-size:13px; padding:6px 8px; text-decoration:underline; text-underline-offset:3px; }
+  .linkbtn:hover { color:var(--text); }
+  .card .done { position:absolute; top:8px; right:8px; width:24px; height:24px; border-radius:50%; background:var(--accent); color:var(--on-accent, #1b1b1b);
+                display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; z-index:1; }
   .sheet .actions .muted { align-self:center; font-size:13px; }
   .episodes { padding:0 32px 32px; }
   .season-tabs { display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:8px; }
@@ -271,13 +299,14 @@
 <body>
 <header>
   <button id="appback" title="Back" aria-label="Back">‹</button>
-  <h1>🎧 <span id="appname">Movie Listener</span></h1>
+  <h1>🎧 <span id="appname">BackScore</span></h1>
   <nav class="tabs" id="tabs" hidden>
     <button data-sec="movies">Movies</button><button data-sec="tv">TV Shows</button>
   </nav>
   <div class="seg" id="viewmode">
     <button data-mode="list">List</button><button data-mode="posters">Posters</button>
   </div>
+  <div id="account"></div>
   <input id="q" type="search" placeholder="Search movies…">
 </header>
 <div id="crumbs"></div>
@@ -395,7 +424,7 @@ const enc = encodeURIComponent;
 let library = [];        // movies
 let shows = [];          // TV shows
 let section = "movies";  // which tab is showing: "movies" or "tv"
-let appName = "Movie Listener";
+let appName = "BackScore";
 const DEFAULT_CAT = "Other";
 const catOf = m => m.category || DEFAULT_CAT;
 // TV category folders: "shows" -> "General", "shows-horror" -> "Horror", "shows-kids" -> "Kids".
@@ -443,7 +472,8 @@ function subText(m, showCategory) {
             last && last.label ? "last: " + last.label : ""].filter(Boolean).join(" · ");
   }
   const s = saved(m.path);
-  return [showCategory ? catOf(m) : "", s > 5 ? "resume " + fmt(s) : ""].filter(Boolean).join(" · ");
+  return [isFav(m.path) ? "♥" : "", showCategory ? catOf(m) : "",
+          isDone(m.path) ? "✓ listened" : s > 5 ? "resume " + fmt(s) : ""].filter(Boolean).join(" · ");
 }
 
 function textList(movies, showCategory) {
@@ -478,6 +508,9 @@ function posterGrid(movies, showCategory) {
       img.onload = () => img.classList.add("loaded");
       img.onerror = () => img.remove();
       art.append(img);
+    }
+    if (m.kind !== "show" && isDone(m.path)) {
+      const badge = document.createElement("div"); badge.className = "done"; badge.textContent = "✓"; badge.title = "Listened"; art.append(badge);
     }
     const s = saved(m.path), d = Number(localStorage.getItem("dur:" + m.path) || 0);
     if (s > 5 && d) { const bar = document.createElement("div"); bar.className = "bar"; bar.style.width = Math.min(100, s / d * 100) + "%"; art.append(bar); }
@@ -534,6 +567,8 @@ function tvHome() {
   const recent = shows.map(sh => ({ sh, last: lastEpisodeOf(sh.path) }))
     .filter(x => x.last).sort((a, b) => b.last.at - a.last.at).slice(0, 8).map(x => x.sh);
   if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true));
+  const favShows = shows.filter(sh => isFav(sh.path));
+  if (favShows.length) nodes.push(heading("Favorites"), movieList(favShows, true));
   const counts = {};
   for (const sh of shows) counts[sh.category] = (counts[sh.category] || 0) + 1;
   const cats = Object.keys(counts).sort((a, b) => tvCatLabel(a).localeCompare(tvCatLabel(b)));
@@ -571,6 +606,8 @@ function home() {
     .sort((a, b) => Number(localStorage.getItem("last:" + b.path) || 0) - Number(localStorage.getItem("last:" + a.path) || 0))
     .slice(0, 8);
   if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true));
+  const favMovies = library.filter(m => isFav(m.path));
+  if (favMovies.length) nodes.push(heading("Favorites"), movieList(favMovies, true));
 
   const counts = {};
   for (const m of library) counts[catOf(m)] = (counts[catOf(m)] || 0) + 1;
@@ -657,6 +694,7 @@ async function loadLibrary() {
   library = d.items;
   shows = d.shows || [];
   $("tabs").hidden = !(d.tv_enabled && shows.length);
+  await accountReady;
   route();
 }
 
@@ -742,20 +780,43 @@ function renderOverlayActions() {
   if (!info.tracks.length) return actions.append(el("span", "muted", "This file has no audio."));
 
   const isCurrent = current && current.path === path && audio.src;
+  const s = saved(path);
   if (isCurrent) {
     const playing = !audio.paused;
     actions.append(btn("main", playing ? PAUSE : PLAY, playing ? "Pause" : "Play", () => $("play").click()));
     actions.append(btn("ghost", "", "Start over", () => seekTo(0)));
-    actions.append(el("span", "nowplaying", playing ? "Now playing" : "Paused at " + fmt(pos())));
-    return;
-  }
-  const s = saved(path);
-  if (s > 5 && s < info.duration - 30) {
+  } else if (s > 5 && s < info.duration - 30) {
     actions.append(btn("main", PLAY, "Resume at " + fmt(s), () => open(path, info, s - 3)));
     actions.append(btn("ghost", "", "Start over", () => open(path, info, 0)));
   } else {
     actions.append(btn("main", PLAY, "Play", () => open(path, info, 0)));
   }
+  actions.append(...iconButtons(path, true));
+  if (isCurrent) actions.append(el("span", "nowplaying", !audio.paused ? "Now playing" : "Paused at " + fmt(pos())));
+}
+
+// Round icon buttons in the overlays: listened (optional) and favorite (signed in only).
+const HEART = "M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z";
+const CHECK = "M5 12.5l4.5 4.5L19 7.5";
+function iconButtons(path, withListened) {
+  const out = [];
+  const mk = (d, on, title, onclick, fillWhenOn) => {
+    const b = document.createElement("button");
+    b.className = "roundbtn" + (on ? " on" : "");
+    b.innerHTML = `<svg viewBox="0 0 24 24" class="${fillWhenOn && on ? "filled" : ""}"><path d="${d}"/></svg>`;
+    b.title = title; b.setAttribute("aria-label", title); b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.onclick = onclick;
+    return b;
+  };
+  if (withListened) {
+    const done = isDone(path);
+    out.push(mk(CHECK, done, done ? "Listened. Click to mark as not listened" : "Mark as listened", () => toggleListened(path)));
+  }
+  if (me) {
+    const fav = isFav(path);
+    out.push(mk(HEART, fav, fav ? "Remove from favorites" : "Add to favorites", () => toggleFavorite(path), true));
+  }
+  return out;
 }
 
 // Remove the overlay without touching history.
@@ -1001,9 +1062,10 @@ function renderShowOverlay() {
       actions.append(btn("main", PLAY, label, () => playEpisode(nu.ep.path)));
       if (nu.ep.title) actions.append(el("span", "muted", nu.ep.title));
     } else {
-      actions.append(btn("main", PLAY, "Watch again from the start", () => playEpisode(d.all[0].path, 0)));
+      actions.append(btn("main", PLAY, "Listen again from the start", () => playEpisode(d.all[0].path, 0)));
     }
   }
+  actions.append(...iconButtons(d.path, false));
 
   // Season tabs
   if (d.season === null) {
@@ -1020,6 +1082,14 @@ function renderShowOverlay() {
       tabs.append(t);
     }
   } else tabs.append(el("div", "season-title", d.seasons[0].name));
+  const curSeason = d.seasons.find(s => s.season === d.season) || d.seasons[0];
+  const allDone = curSeason.episodes.every(e => isDone(e.path));
+  const markAll = el("button", "linkbtn", allDone ? "Mark season not listened" : "Mark season listened");
+  markAll.onclick = () => {
+    curSeason.episodes.forEach(e => allDone ? markUndone(e.path) : markDone({ path: e.path }));
+    flushSync(); renderShowOverlay();
+  };
+  tabs.append(markAll);
   const auto = el("label", "autoskip"); auto.title = "Jump past the theme song automatically";
   const cb = el("input"); cb.type = "checkbox"; cb.checked = autoSkip();
   cb.onchange = () => localStorage.setItem("autoskip", cb.checked ? "1" : "");
@@ -1044,9 +1114,13 @@ function renderShowOverlay() {
     const sub = [e.runtime ? e.runtime + " min" : "", e.aired || "", isDone(e.path) ? "Listened" : s > 5 ? "Stopped at " + fmt(s) : ""].filter(Boolean).join(" · ");
     if (sub) txt.append(el("div", "ep-sub", sub));
     if (e.plot) txt.append(el("div", "ep-plot", e.plot));
+    const chk = el("button", "ep-check" + (isDone(e.path) ? " on" : ""));
+    chk.innerHTML = `<svg viewBox="0 0 24 24"><path d="${CHECK}"/></svg>`;
+    chk.title = isDone(e.path) ? "Listened. Click to mark as not listened" : "Mark as listened";
+    chk.onclick = ev => { ev.stopPropagation(); toggleListened(e.path); };
     const state = el("div", "ep-state");
     state.innerHTML = icon(isCur && !audio.paused ? PAUSE : PLAY);
-    row.append(artBox, txt, state);
+    row.append(artBox, txt, chk, state);
     row.title = isCur ? (audio.paused ? "Play" : "Pause") : "Play this episode";
     row.onclick = () => isCur ? $("play").click() : playEpisode(e.path);
     list.append(row);
@@ -1132,6 +1206,7 @@ function save() {
     if (current.show) localStorage.setItem("eplabel:" + current.path, epCode(current));
     // Within the last minute (end credits) counts as finished.
     if (current.duration && pos() > current.duration - 60) markDone(current);
+    queueSync(current.path);
   }
 }
 
@@ -1176,6 +1251,7 @@ function markDone(item) {
   localStorage.setItem("done:" + item.path, "1");
   localStorage.removeItem("pos:" + item.path);
   localStorage.setItem("last:" + item.path, Date.now());
+  queueSync(item.path);
 }
 
 let lastPos = 0;
@@ -1218,7 +1294,8 @@ audio.onended = () => {
   else overlayRefresh();
 };
 setInterval(save, 5000);
-window.addEventListener("pagehide", save);
+window.addEventListener("pagehide", () => { save(); flushSync(true); });
+audio.addEventListener("pause", () => { save(); flushSync(); });
 
 $("play").onclick = () => {
   if (!current) return;
@@ -1264,6 +1341,161 @@ $("speed").onchange = () => {
   $("speedlabel").textContent = $("speed").selectedOptions[0].textContent;
 };
 
+
+// ---- profiles: optional sign-in (Authelia), synced progress and favorites ----
+// Progress always lives in localStorage (pos:, last:, dur:, done:, eplabel:). When someone is
+// signed in, it is also copied to the server and pulled back on every device.
+let me = null, authOn = false, loginUrl = null;
+let favorites = new Set();
+const PREFIXES = ["pos:", "last:", "dur:", "done:", "eplabel:"];
+const isFav = p => favorites.has(p);
+
+function localPaths() {
+  const out = new Set();
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i), pre = PREFIXES.find(p => k.startsWith(p));
+    if (pre) out.add(k.slice(pre.length));
+  }
+  return out;
+}
+function clearLocalProgress() {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (PREFIXES.some(p => k.startsWith(p))) keys.push(k);
+  }
+  keys.forEach(k => localStorage.removeItem(k));
+}
+function localItem(path) {
+  return {
+    path,
+    position: Number(localStorage.getItem("pos:" + path) || 0),
+    duration: Number(localStorage.getItem("dur:" + path) || 0),
+    done: localStorage.getItem("done:" + path) === "1",
+    label: localStorage.getItem("eplabel:" + path),
+    updated: Number(localStorage.getItem("last:" + path) || Date.now()),
+  };
+}
+
+const syncQueue = new Map();
+let syncTimer = null;
+function queueSync(path) {
+  if (!me || !path) return;
+  syncQueue.set(path, localItem(path));
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => flushSync(), 8000);
+}
+function flushSync(beacon) {
+  if (!me || !syncQueue.size) return;
+  const body = JSON.stringify({ items: [...syncQueue.values()] });
+  syncQueue.clear(); clearTimeout(syncTimer);
+  if (beacon && navigator.sendBeacon) navigator.sendBeacon("/api/progress", new Blob([body], { type: "application/json" }));
+  else fetch("/api/progress", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
+}
+
+// Server state wins where it is newer than what this device has.
+function applyServerState(st) {
+  for (const [path, s] of Object.entries(st.progress || {})) {
+    if (current && current.path === path && !audio.paused) continue;  // don't fight the episode playing here
+    const localT = Number(localStorage.getItem("last:" + path) || 0);
+    if (s.updated <= localT) continue;
+    localStorage.setItem("last:" + path, s.updated);
+    if (s.duration) localStorage.setItem("dur:" + path, Math.floor(s.duration));
+    if (s.label) localStorage.setItem("eplabel:" + path, s.label);
+    if (s.done) { localStorage.setItem("done:" + path, "1"); localStorage.removeItem("pos:" + path); }
+    else {
+      localStorage.removeItem("done:" + path);
+      if (s.position > 5) localStorage.setItem("pos:" + path, Math.floor(s.position)); else localStorage.removeItem("pos:" + path);
+    }
+  }
+  favorites = new Set(st.favorites || []);
+}
+
+async function loadAccount() {
+  try {
+    const r = await api("/api/me");
+    authOn = r.auth; me = r.user; loginUrl = r.login;
+  } catch { authOn = false; me = null; }
+  const owner = localStorage.getItem("owner") || "";
+  if (me) {
+    if (owner && owner !== me.username) clearLocalProgress();          // someone else used this browser
+    else if (!owner) localPaths().forEach(p => queueSync(p));          // bring this device's history into the account
+    localStorage.setItem("owner", me.username);
+    try { applyServerState(await api("/api/state")); } catch {}
+    flushSync();
+  } else if (owner) {                                                   // signed out: don't show their history
+    clearLocalProgress();
+    localStorage.setItem("owner", "");
+  }
+  renderAccount();
+}
+
+async function refreshState() {
+  if (!me) return;
+  try { applyServerState(await api("/api/state")); } catch { return; }
+  if ($("overlay")) overlayRefresh(); else if (!npOpen()) route();
+}
+
+function renderAccount() {
+  const box = $("account");
+  box.innerHTML = "";
+  if (!authOn) return;
+  if (!me) {
+    const a = document.createElement("a"); a.className = "signin"; a.textContent = "Sign in";
+    a.href = loginUrl;
+    a.onclick = () => { save(); a.href = loginUrl + "?next=" + encodeURIComponent("/" + (location.hash || "")); };
+    box.append(a);
+    return;
+  }
+  const name = me.name || me.username;
+  const btn = document.createElement("button"); btn.className = "avatar"; btn.title = name;
+  btn.textContent = name.split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+  const menu = document.createElement("div"); menu.className = "menu"; menu.hidden = true;
+  const who = document.createElement("div"); who.className = "who"; who.textContent = name;
+  const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = me.email || me.username;
+  const out = document.createElement("button"); out.textContent = "Sign out"; out.onclick = signOut;
+  menu.append(who, sub, out);
+  btn.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  document.addEventListener("click", () => { menu.hidden = true; });
+  box.append(btn, menu);
+}
+
+async function signOut() {
+  save(); flushSync();
+  let r = {};
+  try { r = await fetch("/api/logout", { method: "POST" }).then(x => x.json()); } catch {}
+  clearLocalProgress();
+  localStorage.setItem("owner", "");
+  if (r.logout_url) location.href = r.logout_url + (r.logout_url.includes("?") ? "&" : "?") + "rd=" + encodeURIComponent(location.origin + "/");
+  else location.reload();
+}
+
+async function toggleFavorite(path) {
+  if (!me) return;
+  const on = !isFav(path);
+  on ? favorites.add(path) : favorites.delete(path);
+  overlayRefresh();
+  try {
+    await fetch("/api/favorites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, on }) });
+  } catch {}
+}
+
+function markUndone(path) {
+  localStorage.removeItem("done:" + path);
+  localStorage.removeItem("pos:" + path);
+  localStorage.setItem("last:" + path, Date.now());
+  queueSync(path);
+}
+function toggleListened(path) {
+  isDone(path) ? markUndone(path) : markDone({ path });
+  flushSync();
+  overlayRefresh();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { save(); flushSync(true); }
+  else refreshState();
+});
 
 // ---- artwork colors ----
 function applyColors(el, colors) {
@@ -1491,6 +1723,7 @@ history.pushState = (...a) => { _push(...a); updateBackButton(); };
 history.replaceState = (...a) => { _replace(...a); updateBackButton(); };
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
+const accountReady = loadAccount();
 api("/api/config").then(c => {
   appName = c.name || appName;
   $("appname").textContent = appName;

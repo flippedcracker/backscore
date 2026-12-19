@@ -1,4 +1,4 @@
-"""Movie Listener: browse a video library and stream only the audio."""
+"""BackScore: browse a video library and stream only the audio."""
 
 import asyncio
 import json
@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
 from PIL import Image, ImageOps
 
+from . import profiles
 from .intros import IntroFinder
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 MEDIA_DIR = Path(os.environ.get("MEDIA_DIR", "/media")).resolve()
 TV_DIR = Path(os.environ.get("TV_DIR", "/tv")).resolve()
 TV_PREFIX = "@tv/"  # paths into the TV library start with this; movie paths have no prefix
-APP_NAME = os.environ.get("APP_NAME", "Movie Listener")
+APP_NAME = os.environ.get("APP_NAME", "BackScore")
 BITRATE = os.environ.get("AUDIO_BITRATE", "192k")
 VIDEO_EXTS = {
     ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".ts", ".m2ts",
@@ -35,7 +36,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="Movie Listener", lifespan=lifespan)
+app = FastAPI(title="BackScore", lifespan=lifespan)
 
 
 def safe_path(rel_path: str) -> Path:
@@ -403,6 +404,7 @@ intro_finder = None
 
 def startup():
     global intro_finder
+    profiles.init()
     intro_finder = IntroFinder(CACHE_DIR / "intros.json", safe_path)
     _load_colors()
     # Serve the saved index straight away; refresh it once in the background.
@@ -811,7 +813,7 @@ async def stream(request: Request, path: str, track: int = 0):
 def index():
     # no-cache: the page is tiny, and installed copies should pick up updates straight away
     import html
-    page = (STATIC / "index.html").read_text().replace("Movie Listener", html.escape(APP_NAME))
+    page = (STATIC / "index.html").read_text().replace("BackScore", html.escape(APP_NAME))
     return Response(page, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
@@ -844,4 +846,5 @@ def service_worker():
                         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
+app.include_router(profiles.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

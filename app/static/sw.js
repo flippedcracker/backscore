@@ -2,7 +2,7 @@
 // The page itself is fetched fresh whenever the server is reachable (so updates
 // show up right away), with a saved copy as a fallback. Audio, artwork and the
 // library come from the server as usual and are never stored here.
-const CACHE = "shell-v1";
+const CACHE = "shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/static/icons/icon-192.png", "/static/icons/icon-512.png"];
 
 self.addEventListener("install", e => {
