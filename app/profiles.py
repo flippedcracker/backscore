@@ -2,7 +2,18 @@
 
 How sign-in works
 -----------------
-Only the /login path is put behind Authelia by the reverse proxy; everything
+Two ways, both only on /login (everything else stays open, so people can
+listen without signing in):
+
+Direct (AUTHELIA_URL set): the app itself asks Authelia who the visitor is,
+by forwarding their browser cookies to Authelia's /api/authz/auth-request
+endpoint, the same check a reverse proxy would make. Signed in: Authelia
+answers with the Remote-* headers. Not signed in: the visitor is sent to the
+Authelia portal and comes back to /login. No reverse proxy is needed, which
+suits a Cloudflare Tunnel straight to the container. The identity comes from
+Authelia's answer, never from the visitor's own request.
+
+Behind a proxy (AUTHELIA_URL empty): only the /login path is put behind Authelia by the reverse proxy; everything
 else stays open, so people can listen without signing in. After Authelia lets
 someone through to /login, the proxy passes their identity in the Remote-User /
 Remote-Name / Remote-Email / Remote-Groups headers. The app reads those headers
@@ -26,6 +37,8 @@ import secrets
 import sqlite3
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
@@ -39,7 +52,13 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 AUTH_MODE = os.environ.get("AUTH_MODE", "off").strip().lower()          # "authelia" or "off"
 TRUSTED = [ipaddress.ip_network(n.strip(), strict=False)
            for n in os.environ.get("AUTH_TRUSTED_PROXIES", "").split(",") if n.strip()]
-LOGOUT_URL = os.environ.get("AUTH_LOGOUT_URL", "").strip()              # e.g. https://auth.example.com/logout
+AUTHELIA_URL = os.environ.get("AUTHELIA_URL", "").strip().rstrip("/")     # how the app reaches Authelia, e.g. http://192.168.1.65:9092
+PORTAL_URL = (os.environ.get("AUTHELIA_PORTAL_URL", "").strip().rstrip("/")  # what browsers open, e.g. https://auth.example.com
+              or AUTHELIA_URL)
+APP_URL = os.environ.get("APP_URL", "").strip().rstrip("/")              # public address of this app, e.g. https://backscore.example.com
+LOGOUT_URL = (os.environ.get("AUTH_LOGOUT_URL", "").strip()             # e.g. https://auth.example.com/logout
+              or (PORTAL_URL + "/logout" if AUTHELIA_URL else ""))
+AUTHELIA_COOKIE = os.environ.get("AUTHELIA_COOKIE_NAME", "authelia_session")
 H_USER = os.environ.get("AUTH_HEADER_USER", "Remote-User")
 H_NAME = os.environ.get("AUTH_HEADER_NAME", "Remote-Name")
 H_EMAIL = os.environ.get("AUTH_HEADER_EMAIL", "Remote-Email")
@@ -81,7 +100,9 @@ def init():
             f.chmod(0o600)
         secret = f.read_text().strip().encode()
     _secret = secret
-    if enabled() and not TRUSTED:
+    if enabled() and AUTHELIA_URL:
+        log.info("Sign-in: asking Authelia at %s directly (portal %s).", AUTHELIA_URL, PORTAL_URL)
+    elif enabled() and not TRUSTED:
         log.warning("AUTH_MODE=authelia but AUTH_TRUSTED_PROXIES is empty: sign-in is refused until it is set.")
 
 
@@ -141,24 +162,87 @@ def _safe_next(nxt: str) -> str:
 
 
 # ------------------------------------------------------------------ routes
-@router.get("/login")
-def login(request: Request, next: str = "/"):
-    if not enabled():
-        return RedirectResponse("/", 303)
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def _public_base(request: Request) -> str:
+    if APP_URL:
+        return APP_URL
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme).split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+def _ask_authelia(request: Request, public_url: str):
+    """Ask Authelia who owns this browser's session. Returns (status, headers)."""
+    cookies = "; ".join(f"{k}={v}" for k, v in request.cookies.items() if k != COOKIE)
+    client = request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "")
+    req = urllib.request.Request(AUTHELIA_URL + "/api/authz/auth-request", headers={
+        "X-Original-Method": "GET",
+        "X-Original-URL": public_url,
+        "X-Forwarded-For": client,
+        "Accept": "application/json",
+        **({"Cookie": cookies} if cookies else {}),
+    })
+    try:
+        with _opener.open(req, timeout=8) as r:
+            return r.status, r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers
+    except (urllib.error.URLError, OSError) as e:
+        log.warning("Couldn't reach Authelia at %s: %s", AUTHELIA_URL, e)
+        return None, None
+
+
+def _identity(request: Request, next: str):
+    """(user, name, email, groups) of the signed-in visitor, or a Response to send instead."""
+    if AUTHELIA_URL:
+        public_login = f"{_public_base(request)}/login?next={quote(_safe_next(next), safe='')}"
+        status, h = _ask_authelia(request, public_login)
+        if status is None:
+            raise HTTPException(502, f"Couldn't reach Authelia at {AUTHELIA_URL}. Check AUTHELIA_URL.")
+        if status == 401:
+            return RedirectResponse(f"{PORTAL_URL}/?rd={quote(public_login, safe='')}&rm=GET", 302)
+        if status == 403:
+            raise HTTPException(403, "Authelia says this account isn't allowed to use this app.")
+        if status != 200:
+            raise HTTPException(502, f"Authelia answered {status}. Is {AUTHELIA_URL} the right address?")
+        user = (h.get(H_USER) or "").strip()
+        if not user:
+            raise HTTPException(500, "Authelia let the request through without a user. Its access_control "
+                                     "probably has a bypass rule for /login; it needs one_factor or two_factor.")
+        return user, h.get(H_NAME), h.get(H_EMAIL), h.get(H_GROUPS)
     if not TRUSTED:
-        raise HTTPException(503, "Sign-in isn't set up yet: AUTH_TRUSTED_PROXIES is empty.")
+        raise HTTPException(503, "Sign-in isn't set up yet: set AUTHELIA_URL (or AUTH_TRUSTED_PROXIES).")
     if not _from_trusted_proxy(request):
         raise HTTPException(403, "Sign-in must go through the reverse proxy (Authelia).")
     user = (request.headers.get(H_USER) or "").strip()
     if not user:
         raise HTTPException(401, "The proxy didn't pass a signed-in user. Is /login protected by Authelia?")
+    hd = request.headers
+    return user, hd.get(H_NAME), hd.get(H_EMAIL), hd.get(H_GROUPS)
+
+
+@router.get("/login")
+def login(request: Request, next: str = "/"):
+    if not enabled():
+        return RedirectResponse("/", 303)
+    who = _identity(request, next)
+    if not isinstance(who, tuple):
+        return who
+    user, name, email, groups = who
     now = time.time()
     q("""INSERT INTO users (username, name, email, groups, created, last_seen) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(username) DO UPDATE SET name=excluded.name, email=excluded.email,
          groups=excluded.groups, last_seen=excluded.last_seen""",
-      (user, request.headers.get(H_NAME), request.headers.get(H_EMAIL), request.headers.get(H_GROUPS), now, now))
+      (user, name, email, groups, now, now))
     resp = RedirectResponse(_safe_next(next), 303)
-    secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+    secure = _public_base(request).startswith("https://")
     resp.set_cookie(COOKIE, _sign(json.dumps({"u": user, "exp": now + SESSION_DAYS * 86400})),
                     max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=secure, path="/")
     log.info("Signed in: %s", user)

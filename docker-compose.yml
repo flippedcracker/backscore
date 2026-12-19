@@ -23,6 +23,11 @@ services:
       - LIBRARY_RESCAN_HOURS=0
       # Optional sign-in through Authelia (see README "Profiles and sign-in").
       # - AUTH_MODE=authelia
+      # Direct to Authelia (e.g. Cloudflare Tunnel, no reverse proxy):
+      # - AUTHELIA_URL=http://192.168.1.10:9091            # how BackScore reaches Authelia
+      # - AUTHELIA_PORTAL_URL=https://auth.example.com     # Authelia's public address
+      # - APP_URL=https://backscore.example.com            # BackScore's public address
+      # Or behind a reverse proxy that runs Authelia on /login:
       # - AUTH_TRUSTED_PROXIES=172.18.0.0/16   # your reverse proxy's Docker network or IP
       # - AUTH_LOGOUT_URL=https://auth.example.com/logout
     restart: unless-stopped

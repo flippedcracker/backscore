@@ -122,8 +122,11 @@ Without compose: `docker build -t backscore .` then
 | `LIBRARY_RESCAN_HOURS` | `0` | Rescan automatically every N hours. `0` = only at startup and when you press Rescan |
 | `DATA_DIR` | `/data` | Where user profiles (`profiles.db`) and the session key are kept |
 | `AUTH_MODE` | `off` | `authelia` turns on optional sign-in (see below) |
-| `AUTH_TRUSTED_PROXIES` | (empty) | Comma-separated IPs/CIDRs of your reverse proxy. Sign-in is refused until set |
-| `AUTH_LOGOUT_URL` | (empty) | Authelia logout page, e.g. `https://auth.example.com/logout` |
+| `AUTHELIA_URL` | (empty) | Address BackScore uses to ask Authelia directly, e.g. `http://192.168.1.10:9091`. Set this for the no-proxy setup |
+| `AUTHELIA_PORTAL_URL` | `AUTHELIA_URL` | Authelia's public sign-in page, e.g. `https://auth.example.com` |
+| `APP_URL` | (from request) | BackScore's public address, e.g. `https://backscore.example.com` |
+| `AUTH_TRUSTED_PROXIES` | (empty) | Proxy setup only: comma-separated IPs/CIDRs of your reverse proxy |
+| `AUTH_LOGOUT_URL` | `<portal>/logout` when direct | Authelia logout page, e.g. `https://auth.example.com/logout` |
 | `AUTH_SESSION_DAYS` | `90` | How long a sign-in lasts on a device |
 | `AUTH_HEADER_USER` / `_NAME` / `_EMAIL` / `_GROUPS` | `Remote-User` … | Header names, if your proxy uses different ones |
 | `SESSION_SECRET` | (generated) | Key that signs session cookies. Generated into `/data/session.key` if not set |
@@ -143,14 +146,64 @@ anonymously there is added to their profile. Signing out clears that device.
 
 ### How it works
 
-Only one path needs Authelia: **`/login`**. Your reverse proxy sends `/login`
-through Authelia; Authelia adds `Remote-User` (and name/email/groups) headers;
-the app reads them **only on `/login` and only from an IP in
-`AUTH_TRUSTED_PROXIES`**, then gives the browser its own signed cookie. Every
-other page and stream stays open, so anonymous listening keeps working and
-audio requests don't round-trip through Authelia.
+Only one path needs Authelia: **`/login`**. Every other page and stream stays
+open, so anonymous listening keeps working and audio never round-trips
+through Authelia. After `/login` confirms who you are, the app gives the
+browser its own signed cookie. There are two ways to wire up `/login`:
 
-### Setup
+- **Direct (simplest, works with a Cloudflare Tunnel).** BackScore asks
+  Authelia itself, the same check a reverse proxy would make. It forwards the
+  visitor's Authelia cookie to Authelia's `/api/authz/auth-request` endpoint.
+  If they're signed in, Authelia answers with their user name; if not, they're
+  sent to the Authelia portal and come straight back. No proxy is needed.
+- **Behind a reverse proxy.** The proxy sends `/login` through Authelia and
+  passes the `Remote-User` headers; the app trusts them only from an IP in
+  `AUTH_TRUSTED_PROXIES`.
+
+### Setup: direct (Cloudflare Tunnel, no proxy)
+
+Needs BackScore and Authelia on subdomains of the same domain (Authelia's
+session cookie must cover both), e.g. `backscore.example.com` and
+`auth.example.com`.
+
+1. In `docker-compose.yml`, uncomment and fill in:
+
+   ```yaml
+   - AUTH_MODE=authelia
+   - AUTHELIA_URL=http://192.168.1.10:9091            # how BackScore reaches Authelia
+   - AUTHELIA_PORTAL_URL=https://auth.example.com     # Authelia's public address
+   - APP_URL=https://backscore.example.com            # BackScore's public address
+   ```
+
+   `AUTH_LOGOUT_URL` defaults to `<portal>/logout`, so it isn't needed here.
+2. Add a public hostname to the tunnel: `backscore.example.com` →
+   `http://<unraid-ip>:8095`.
+3. In Authelia's configuration, make sure the session cookie covers the parent
+   domain, and give BackScore's `/login` a sign-in policy. (A `bypass` there
+   would let the request through without a user, and sign-in would fail.)
+
+   ```yaml
+   session:
+     cookies:
+       - domain: example.com
+         authelia_url: https://auth.example.com
+   access_control:
+     rules:
+       - domain: backscore.example.com
+         resources: ['^/login([?].*)?$']
+         policy: one_factor
+       - domain: backscore.example.com
+         policy: bypass
+   ```
+
+   Restart Authelia after changing it.
+4. `docker compose up -d --build`, open `https://backscore.example.com` and
+   press **Sign in**.
+
+If it doesn't work, the page you land on says why (for example, Authelia
+can't be reached at `AUTHELIA_URL`, or the account isn't allowed).
+
+### Setup: behind a reverse proxy
 
 1. In `docker-compose.yml`, uncomment and fill in:
 
