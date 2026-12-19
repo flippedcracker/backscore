@@ -355,3 +355,29 @@ three times, at the last position, if playback fails.
 - No login. Keep it on your LAN, or put it behind your reverse proxy / VPN.
 - Each listener uses one ffmpeg process; audio-only transcoding is light
   (a few % of one core).
+
+## Development
+
+**On your computer** (needs Python 3 and ffmpeg, e.g. `brew install ffmpeg`):
+
+```
+./scripts/dev.sh
+```
+
+It creates `.venv`, generates a small fake library in `.dev/` (test-pattern
+videos with posters) and serves on `http://localhost:8080`, reloading on code
+changes. Point it at real shares with `MEDIA_DIR=… TV_DIR=…`, and try the
+signed-in features without Authelia with `DEV_LOGIN_USER=alice` (Sign in then
+logs you in as that user; never set this on a real server).
+
+**On your Docker server, next to the real app**, with the real library:
+
+```
+./scripts/test-on-server.sh        # build this working copy and start "backscore-test"
+./scripts/test-on-server.sh logs
+./scripts/test-on-server.sh stop
+```
+
+Put the server's details in `scripts/test-server.env` (gitignored; see the top
+of the script). The test container has its own cache and profiles, so it never
+touches the real app's data.

@@ -58,6 +58,8 @@ PORTAL_URL = (os.environ.get("AUTHELIA_PORTAL_URL", "").strip().rstrip("/")  # w
 APP_URL = os.environ.get("APP_URL", "").strip().rstrip("/")              # public address of this app, e.g. https://backscore.example.com
 LOGOUT_URL = (os.environ.get("AUTH_LOGOUT_URL", "").strip()             # e.g. https://auth.example.com/logout
               or (PORTAL_URL + "/logout" if AUTHELIA_URL else ""))
+# Local development only: "Sign in" logs in as this user without asking Authelia. Never set it on a server.
+DEV_USER = os.environ.get("DEV_LOGIN_USER", "").strip()
 AUTHELIA_COOKIE = os.environ.get("AUTHELIA_COOKIE_NAME", "authelia_session")
 H_USER = os.environ.get("AUTH_HEADER_USER", "Remote-User")
 H_NAME = os.environ.get("AUTH_HEADER_NAME", "Remote-Name")
@@ -102,7 +104,9 @@ def init():
             f.chmod(0o600)
         secret = f.read_text().strip().encode()
     _secret = secret
-    if enabled() and AUTHELIA_URL:
+    if enabled() and DEV_USER:
+        log.warning("DEV_LOGIN_USER is set: anyone pressing Sign in becomes %r. For local testing only.", DEV_USER)
+    elif enabled() and AUTHELIA_URL:
         log.info("Sign-in: asking Authelia at %s directly (portal %s).", AUTHELIA_URL, PORTAL_URL)
     elif enabled() and not TRUSTED:
         log.warning("AUTH_MODE=authelia but AUTH_TRUSTED_PROXIES is empty: sign-in is refused until it is set.")
@@ -203,6 +207,8 @@ def _ask_authelia(request: Request, public_url: str):
 
 def _identity(request: Request, next: str):
     """(user, name, email, groups) of the signed-in visitor, or a Response to send instead."""
+    if DEV_USER:
+        return DEV_USER, DEV_USER.title(), f"{DEV_USER}@localhost", None
     if AUTHELIA_URL:
         public_login = f"{_public_base(request)}/login?next={quote(_safe_next(next), safe='')}"
         status, h = _ask_authelia(request, public_login)

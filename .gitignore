@@ -8,3 +8,5 @@ __pycache__/
 *~
 *.un~
 *.bak*
+.dev/
+scripts/test-server.env
