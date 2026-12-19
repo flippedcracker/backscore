@@ -63,7 +63,7 @@ H_USER = os.environ.get("AUTH_HEADER_USER", "Remote-User")
 H_NAME = os.environ.get("AUTH_HEADER_NAME", "Remote-Name")
 H_EMAIL = os.environ.get("AUTH_HEADER_EMAIL", "Remote-Email")
 H_GROUPS = os.environ.get("AUTH_HEADER_GROUPS", "Remote-Groups")
-COOKIE = "ml_session"
+COOKIE = "backscore_session"
 SESSION_DAYS = int(os.environ.get("AUTH_SESSION_DAYS", "90"))
 
 router = APIRouter()

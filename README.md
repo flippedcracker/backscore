@@ -124,12 +124,6 @@ To update, use **Check for Updates** on the Docker tab as with any other app.
    (Or install the "Docker Compose Manager" plugin and point a stack at this folder.)
 4. Open `http://<unraid-ip>:8095`.
 
-**Upgrading from "Movie Listener":** the container, image and appdata folder
-are now called `backscore`. Remove the old container first so port 8095 is
-free (`docker rm -f movie-listener`), then start BackScore as above. The old
-`/mnt/user/appdata/movie-listener` folder only held the cache and can be
-deleted; BackScore rebuilds it on its first scan.
-
 Without compose: `docker build -t backscore .` then
 `docker run -d --name backscore -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/backscore/cache:/cache -v /mnt/user/appdata/backscore/data:/data --restart unless-stopped backscore`.
 
