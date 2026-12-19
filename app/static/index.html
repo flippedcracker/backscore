@@ -547,6 +547,7 @@ function posterGrid(movies, showCategory, opts = {}) {
       img.loading = "lazy"; img.alt = ""; img.decoding = "async"; img.src = artUrl("poster", m.path, "s", m.poster);
       img.onload = () => img.classList.add("loaded");
       img.onerror = () => img.remove();
+      if (img.complete && img.naturalWidth) img.classList.add("loaded");
       art.append(img);
     }
     if (isFav(m.path)) {
@@ -871,6 +872,16 @@ function iconButtons(path, withListened) {
 }
 
 // Remove the overlay without touching history.
+// Set when a favorite, listened mark or removal changes; the view under the overlay is
+// redrawn when the overlay closes, so its badges and rows are current.
+let viewStale = false;
+function redrawView() {
+  viewStale = false;
+  const y = window.scrollY, m = hashMode; hashMode = "pop";
+  try { if ($("q").value.trim()) $("q").oninput(); else route(); } finally { hashMode = m; }
+  window.scrollTo(0, y);
+}
+
 function closeOverlayQuiet() {
   const o = $("overlay");
   if (!o) return;
@@ -880,6 +891,7 @@ function closeOverlayQuiet() {
   setTimeout(() => o.remove(), 180);
   overlayMovie = null; overlayShow = null; overlayRefresh = () => {};
   overlayBase = null;
+  if (viewStale && !npOpen()) redrawView();
 }
 
 // ✕, Esc or a click outside: same as pressing Back.
@@ -1299,6 +1311,7 @@ function introTick() {
 }
 
 function markDone(item) {
+  viewStale = true;
   localStorage.setItem("done:" + item.path, "1");
   localStorage.removeItem("pos:" + item.path);
   localStorage.setItem("last:" + item.path, Date.now());
@@ -1536,6 +1549,7 @@ async function toggleFavorite(path) {
   if (!me) return;
   const on = !isFav(path);
   on ? favorites.add(path) : favorites.delete(path);
+  viewStale = true;
   overlayRefresh();
   try {
     await fetch("/api/favorites", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ path, on }) });
@@ -1543,6 +1557,7 @@ async function toggleFavorite(path) {
 }
 
 function markUndone(path) {
+  viewStale = true;
   localStorage.removeItem("done:" + path);
   localStorage.removeItem("pos:" + path);
   localStorage.setItem("last:" + path, Date.now());
@@ -1626,6 +1641,7 @@ function closeNowPlayingQuiet() {
   document.querySelector("#player .bar").append(document.querySelector("#np-extras .extras") || document.createTextNode(""));
   if (!$("overlay")) document.body.classList.remove("noscroll");
   setTimeout(() => { if (!np.classList.contains("open")) np.hidden = true; }, 280);
+  if (viewStale && !$("overlay")) redrawView();
 }
 function closeNowPlaying() {
   if (!npOpen()) return;
