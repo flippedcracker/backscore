@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request
 from PIL import Image, ImageOps
 
+from . import profiles
 from .intros import IntroFinder
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -403,6 +404,7 @@ intro_finder = None
 
 def startup():
     global intro_finder
+    profiles.init()
     intro_finder = IntroFinder(CACHE_DIR / "intros.json", safe_path)
     _load_colors()
     # Serve the saved index straight away; refresh it once in the background.
@@ -844,4 +846,5 @@ def service_worker():
                         headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
 
 
+app.include_router(profiles.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

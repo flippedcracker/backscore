@@ -102,7 +102,7 @@ mounted and has shows in it.
 4. Open `http://<unraid-ip>:8095`.
 
 Without compose: `docker build -t movie-listener .` then
-`docker run -d --name movie-listener -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/movie-listener:/cache --restart unless-stopped movie-listener`.
+`docker run -d --name movie-listener -p 8095:8080 -v /mnt/user/Movies:/media:ro -v /mnt/user/television:/tv:ro -v /mnt/user/appdata/movie-listener/cache:/cache -v /mnt/user/appdata/movie-listener/data:/data --restart unless-stopped movie-listener`.
 
 ## Settings (environment variables)
 
@@ -114,6 +114,112 @@ Without compose: `docker build -t movie-listener .` then
 | `AUDIO_BITRATE` | `192k` | MP3 bitrate sent to listeners |
 | `CACHE_DIR` | `/cache` | Where the library index and resized posters are kept |
 | `LIBRARY_RESCAN_HOURS` | `0` | Rescan automatically every N hours. `0` = only at startup and when you press Rescan |
+| `DATA_DIR` | `/data` | Where user profiles (`profiles.db`) and the session key are kept |
+| `AUTH_MODE` | `off` | `authelia` turns on optional sign-in (see below) |
+| `AUTH_TRUSTED_PROXIES` | (empty) | Comma-separated IPs/CIDRs of your reverse proxy. Sign-in is refused until set |
+| `AUTH_LOGOUT_URL` | (empty) | Authelia logout page, e.g. `https://auth.example.com/logout` |
+| `AUTH_SESSION_DAYS` | `90` | How long a sign-in lasts on a device |
+| `AUTH_HEADER_USER` / `_NAME` / `_EMAIL` / `_GROUPS` | `Remote-User` … | Header names, if your proxy uses different ones |
+| `SESSION_SECRET` | (generated) | Key that signs session cookies. Generated into `/data/session.key` if not set |
+
+## Profiles and sign-in (optional, Authelia)
+
+Sign-in is optional. Anyone can still listen without an account; their
+progress stays in that browser only. Signed-in users get:
+
+- **Resume across devices**: positions and "listened" marks sync to the server.
+- **Favorites**: a heart on every movie and show, plus a Favorites row on each home page.
+- **Listened status**: a check button in the details overlay, a check on each
+  episode, "Mark season listened", and ✓ badges in lists and posters.
+
+The first time someone signs in on a device, whatever they had listened to
+anonymously there is added to their profile. Signing out clears that device.
+
+### How it works
+
+Only one path needs Authelia: **`/login`**. Your reverse proxy sends `/login`
+through Authelia; Authelia adds `Remote-User` (and name/email/groups) headers;
+the app reads them **only on `/login` and only from an IP in
+`AUTH_TRUSTED_PROXIES`**, then gives the browser its own signed cookie. Every
+other page and stream stays open, so anonymous listening keeps working and
+audio requests don't round-trip through Authelia.
+
+### Setup
+
+1. In `docker-compose.yml`, uncomment and fill in:
+
+   ```yaml
+   - AUTH_MODE=authelia
+   - AUTH_TRUSTED_PROXIES=172.18.0.0/16   # the proxy's Docker network or IP
+   - AUTH_LOGOUT_URL=https://auth.example.com/logout
+   ```
+
+   Keep `AUTH_TRUSTED_PROXIES` as narrow as you can (ideally just the proxy).
+   Anything in that range could claim to be any user on `/login`. To find the
+   proxy's network: `docker network inspect <network> | grep Subnet`.
+2. Make sure the container is reached **through the proxy** for sign-in
+   (e.g. `https://listen.example.com`). Signing in over `http://<ip>:8095`
+   directly is refused because the request doesn't come from the proxy.
+3. In Authelia's `access_control`, give the app's domain `one_factor` (or
+   `two_factor`) for `/login`, or for the whole domain; the app only asks on `/login`.
+
+   ```yaml
+   access_control:
+     rules:
+       - domain: listen.example.com
+         resources: ['^/login([?].*)?$']
+         policy: one_factor
+       - domain: listen.example.com
+         policy: bypass
+   ```
+
+4. Protect `/login` in the proxy:
+
+   **SWAG / Nginx Proxy** (`listen.subdomain.conf`): keep the normal
+   `location /` without Authelia, and add
+
+   ```nginx
+   location /login {
+       include /config/nginx/authelia-location.conf;
+       include /config/nginx/proxy.conf;
+       include /config/nginx/resolver.conf;
+       set $upstream_app movie-listener;
+       set $upstream_port 8080;
+       set $upstream_proto http;
+       proxy_pass $upstream_proto://$upstream_app:$upstream_port;
+   }
+   ```
+
+   (and `include /config/nginx/authelia-server.conf;` in the `server` block).
+
+   **Caddy**:
+
+   ```caddy
+   listen.example.com {
+       @login path /login
+       forward_auth @login authelia:9091 {
+           uri /api/authz/forward-auth
+           copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+       }
+       reverse_proxy movie-listener:8080
+   }
+   ```
+
+   **Traefik** (labels on this container):
+
+   ```yaml
+   - traefik.http.routers.listen.rule=Host(`listen.example.com`)
+   - traefik.http.routers.listen-login.rule=Host(`listen.example.com`) && Path(`/login`)
+   - traefik.http.routers.listen-login.middlewares=authelia@docker
+   - traefik.http.services.listen.loadbalancer.server.port=8080
+   ```
+
+5. `docker compose up -d --build`. A **Sign in** button appears in the header.
+
+Profiles live in `/mnt/user/appdata/movie-listener/data/profiles.db`; include
+that folder in your appdata backup. (The cache moved to
+`/mnt/user/appdata/movie-listener/cache`; the old files in
+`appdata/movie-listener` can be deleted, they're rebuilt on the first scan.)
 
 ## Library scans and poster caching
 

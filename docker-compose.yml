@@ -11,12 +11,18 @@ services:
       - /mnt/user/Movies:/media:ro
       # Your TV share (category folders such as shows, shows-horror, shows-kids), read-only.
       - /mnt/user/television:/tv:ro
-      # Library index and resized posters (safe to delete; rebuilt automatically).
-      - /mnt/user/appdata/movie-listener:/cache
+      # Library index, resized posters, intro data (safe to delete; rebuilt automatically).
+      - /mnt/user/appdata/movie-listener/cache:/cache
+      # Profiles: each user's progress and favorites (keep and back up).
+      - /mnt/user/appdata/movie-listener/data:/data
     environment:
       # The name shown in the header and browser tab.
       - APP_NAME=Movie Listener
       - AUDIO_BITRATE=192k
       # Rescan the library every N hours (0 = only at startup and when you press Rescan).
       - LIBRARY_RESCAN_HOURS=0
+      # Optional sign-in through Authelia (see README "Profiles and sign-in").
+      # - AUTH_MODE=authelia
+      # - AUTH_TRUSTED_PROXIES=172.18.0.0/16   # your reverse proxy's Docker network or IP
+      # - AUTH_LOGOUT_URL=https://auth.example.com/logout
     restart: unless-stopped
