@@ -156,7 +156,11 @@ progress stays in that browser only. Signed-in users get:
 - **Resume across devices**: positions and "listened" marks sync to the server.
 - **Favorites**: a heart on every movie and show, plus a Favorites row on each home page.
 - **Listened status**: a check button in the details overlay, a check on each
-  episode, "Mark season listened", and ✓ badges in lists and posters.
+  episode, "Mark season listened", and ✓ badges in lists and posters. Shows
+  get a ✓ once every episode is listened, or a bar for how far along you are.
+- **At a glance**: ♥ on favorite posters and in lists.
+- **Tidy Continue listening**: the × on an item removes it from the row until
+  you play it again. Synced like everything else.
 
 The first time someone signs in on a device, whatever they had listened to
 anonymously there is added to their profile. Signing out clears that device.

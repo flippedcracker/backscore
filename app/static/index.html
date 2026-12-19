@@ -120,6 +120,16 @@
   .linkbtn:hover { color:var(--text); }
   .card .done { position:absolute; top:8px; right:8px; width:24px; height:24px; border-radius:50%; background:var(--accent); color:var(--on-accent, #1b1b1b);
                 display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; z-index:1; }
+  .card .fav { position:absolute; top:8px; left:8px; width:24px; height:24px; border-radius:50%; background:rgba(0,0,0,.55);
+               display:flex; align-items:center; justify-content:center; z-index:1; }
+  .card .fav svg { width:14px; height:14px; fill:var(--accent); }
+  .card .dismiss { position:absolute; bottom:10px; right:8px; width:26px; height:26px; border-radius:50%; border:none; padding:0;
+                   background:rgba(0,0,0,.65); color:#fff; font-size:16px; line-height:26px; z-index:2; opacity:0; transition:opacity .15s; cursor:pointer; }
+  .card:hover .dismiss, .card .dismiss:focus-visible { opacity:1; }
+  li .dismiss { background:none; border:none; color:var(--dim); font-size:18px; padding:0 6px; cursor:pointer; opacity:0; }
+  li:hover .dismiss, li .dismiss:focus-visible { opacity:1; }
+  li .dismiss:hover, .card .dismiss:hover { color:var(--text); }
+  @media (hover: none) { .card .dismiss, li .dismiss { opacity:1; } }
   .sheet .actions .muted { align-self:center; font-size:13px; }
   .episodes { padding:0 32px 32px; }
   .season-tabs { display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--line); padding-bottom:12px; margin-bottom:8px; }
@@ -447,6 +457,32 @@ function lastEpisodeOf(showPath) {
   return best ? { path: best, at: bestT, label: localStorage.getItem("eplabel:" + best) || "" } : null;
 }
 const saved = p => Number(localStorage.getItem("pos:" + p) || 0);
+// How many of a show's episodes are marked listened on this device (synced when signed in).
+function showDoneCount(showPath) {
+  let n = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k.startsWith("done:" + showPath + "/") && localStorage.getItem(k) === "1") n++;
+  }
+  return n;
+}
+// "Remove from Continue listening": hidden until the movie/show is played again after this time.
+const dismissedAt = p => Number(localStorage.getItem("hide:" + p) || 0);
+const lastPlayed = m => m.kind === "show" ? ((lastEpisodeOf(m.path) || {}).at || 0) : Number(localStorage.getItem("last:" + m.path) || 0);
+const isDismissed = m => dismissedAt(m.path) >= lastPlayed(m) && dismissedAt(m.path) > 0;
+function dismiss(m) {
+  const at = Date.now();
+  localStorage.setItem("hide:" + m.path, at);
+  if (me) fetch("/api/dismissed", { method: "POST", headers: { "content-type": "application/json" },
+                                    body: JSON.stringify({ items: [{ path: m.path, at }] }) }).catch(() => {});
+  route();
+}
+function dismissButton(m) {
+  const b = document.createElement("button"); b.className = "dismiss"; b.textContent = "×";
+  b.title = "Remove from Continue listening"; b.setAttribute("aria-label", b.title);
+  b.onclick = e => { e.stopPropagation(); dismiss(m); };
+  return b;
+}
 
 function crumbs(items) {
   const c = $("crumbs"); c.innerHTML = "";
@@ -461,14 +497,17 @@ function heading(text) { const h = document.createElement("h2"); h.textContent =
 
 let viewMode = localStorage.getItem("viewMode") || "list";
 
-function movieList(movies, showCategory) {
-  return viewMode === "posters" ? posterGrid(movies, showCategory) : textList(movies, showCategory);
+// opts.dismissable: items get an × to remove them from Continue listening.
+function movieList(movies, showCategory, opts = {}) {
+  return viewMode === "posters" ? posterGrid(movies, showCategory, opts) : textList(movies, showCategory, opts);
 }
 
 function subText(m, showCategory) {
   if (m.kind === "show") {
     const last = lastEpisodeOf(m.path);
-    return [showCategory ? catLabel(m) : "", plural(m.seasons, "season"), plural(m.episodes, "episode"),
+    const done = showDoneCount(m.path);
+    return [isFav(m.path) ? "♥" : "", showCategory ? catLabel(m) : "", plural(m.seasons, "season"),
+            done >= m.episodes && m.episodes ? "✓ all listened" : done ? `${done} of ${plural(m.episodes, "episode")} listened` : plural(m.episodes, "episode"),
             last && last.label ? "last: " + last.label : ""].filter(Boolean).join(" · ");
   }
   const s = saved(m.path);
@@ -476,7 +515,7 @@ function subText(m, showCategory) {
           isDone(m.path) ? "✓ listened" : s > 5 ? "resume " + fmt(s) : ""].filter(Boolean).join(" · ");
 }
 
-function textList(movies, showCategory) {
+function textList(movies, showCategory, opts = {}) {
   const ul = document.createElement("ul");
   if (!movies.length) { ul.innerHTML = '<div class="empty">Nothing here.</div>'; return ul; }
   for (const m of movies) {
@@ -487,13 +526,14 @@ function textList(movies, showCategory) {
     const sub = document.createElement("span"); sub.className = "sub";
     sub.textContent = subText(m, showCategory);
     li.append(sub);
+    if (opts.dismissable) li.append(dismissButton(m));
     li.onclick = () => openItem(m);
     ul.append(li);
   }
   return ul;
 }
 
-function posterGrid(movies, showCategory) {
+function posterGrid(movies, showCategory, opts = {}) {
   const grid = document.createElement("div"); grid.className = "posters";
   if (!movies.length) { grid.innerHTML = '<div class="empty">Nothing here.</div>'; return grid; }
   for (const m of movies) {
@@ -509,11 +549,22 @@ function posterGrid(movies, showCategory) {
       img.onerror = () => img.remove();
       art.append(img);
     }
-    if (m.kind !== "show" && isDone(m.path)) {
-      const badge = document.createElement("div"); badge.className = "done"; badge.textContent = "✓"; badge.title = "Listened"; art.append(badge);
+    if (isFav(m.path)) {
+      const fav = document.createElement("div"); fav.className = "fav"; fav.title = "Favorite";
+      fav.innerHTML = `<svg viewBox="0 0 24 24"><path d="${HEART}"/></svg>`; art.append(fav);
     }
-    const s = saved(m.path), d = Number(localStorage.getItem("dur:" + m.path) || 0);
-    if (s > 5 && d) { const bar = document.createElement("div"); bar.className = "bar"; bar.style.width = Math.min(100, s / d * 100) + "%"; art.append(bar); }
+    const bar = pct => { const b = document.createElement("div"); b.className = "bar"; b.style.width = Math.min(100, pct) + "%"; art.append(b); };
+    const badge = title => { const b = document.createElement("div"); b.className = "done"; b.textContent = "✓"; b.title = title; art.append(b); };
+    if (m.kind === "show") {
+      const done = showDoneCount(m.path);
+      if (m.episodes && done >= m.episodes) badge("All episodes listened");
+      else if (done) { bar(done / m.episodes * 100); art.title = `${done} of ${plural(m.episodes, "episode")} listened`; }
+    } else {
+      if (isDone(m.path)) badge("Listened");
+      const s = saved(m.path), d = Number(localStorage.getItem("dur:" + m.path) || 0);
+      if (s > 5 && d) bar(s / d * 100);
+    }
+    if (opts.dismissable) art.append(dismissButton(m));
     const name = document.createElement("div"); name.className = "name"; name.textContent = m.title;
     card.append(art, name);
     const subLine = m.kind === "show"
@@ -565,8 +616,8 @@ function tvHome() {
   setHash("#tv");
   const nodes = [];
   const recent = shows.map(sh => ({ sh, last: lastEpisodeOf(sh.path) }))
-    .filter(x => x.last).sort((a, b) => b.last.at - a.last.at).slice(0, 8).map(x => x.sh);
-  if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true));
+    .filter(x => x.last && !isDismissed(x.sh)).sort((a, b) => b.last.at - a.last.at).slice(0, 8).map(x => x.sh);
+  if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true, { dismissable: true }));
   const favShows = shows.filter(sh => isFav(sh.path));
   if (favShows.length) nodes.push(heading("Favorites"), movieList(favShows, true));
   const counts = {};
@@ -602,10 +653,10 @@ function home() {
   setHash("#");
   const nodes = [];
   const recent = library
-    .filter(m => saved(m.path) > 5)
+    .filter(m => saved(m.path) > 5 && !isDismissed(m))
     .sort((a, b) => Number(localStorage.getItem("last:" + b.path) || 0) - Number(localStorage.getItem("last:" + a.path) || 0))
     .slice(0, 8);
-  if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true));
+  if (recent.length) nodes.push(heading("Continue listening"), movieList(recent, true, { dismissable: true }));
   const favMovies = library.filter(m => isFav(m.path));
   if (favMovies.length) nodes.push(heading("Favorites"), movieList(favMovies, true));
 
@@ -1362,7 +1413,7 @@ function clearLocalProgress() {
   const keys = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (PREFIXES.some(p => k.startsWith(p))) keys.push(k);
+    if (PREFIXES.some(p => k.startsWith(p)) || k.startsWith("hide:")) keys.push(k);
   }
   keys.forEach(k => localStorage.removeItem(k));
 }
@@ -1409,6 +1460,8 @@ function applyServerState(st) {
     }
   }
   favorites = new Set(st.favorites || []);
+  for (const [path, at] of Object.entries(st.dismissed || {}))
+    if (at > dismissedAt(path)) localStorage.setItem("hide:" + path, at);
 }
 
 async function loadAccount() {
@@ -1419,7 +1472,16 @@ async function loadAccount() {
   const owner = localStorage.getItem("owner") || "";
   if (me) {
     if (owner && owner !== me.username) clearLocalProgress();          // someone else used this browser
-    else if (!owner) localPaths().forEach(p => queueSync(p));          // bring this device's history into the account
+    else if (!owner) {                                                  // bring this device's history into the account
+      localPaths().forEach(p => queueSync(p));
+      const items = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k.startsWith("hide:")) items.push({ path: k.slice(5), at: Number(localStorage.getItem(k)) });
+      }
+      if (items.length) fetch("/api/dismissed", { method: "POST", headers: { "content-type": "application/json" },
+                                                  body: JSON.stringify({ items }) }).catch(() => {});
+    }
     localStorage.setItem("owner", me.username);
     try { applyServerState(await api("/api/state")); } catch {}
     flushSync();

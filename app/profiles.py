@@ -91,6 +91,8 @@ def init():
             label TEXT, updated REAL, PRIMARY KEY (username, path));
         CREATE TABLE IF NOT EXISTS favorites (
             username TEXT, path TEXT, added REAL, PRIMARY KEY (username, path));
+        CREATE TABLE IF NOT EXISTS dismissed (
+            username TEXT, path TEXT, at REAL, PRIMARY KEY (username, path));
     """)
     secret = os.environ.get("SESSION_SECRET", "").encode()
     if not secret:
@@ -305,7 +307,8 @@ def state(request: Request):
         q("SELECT path, position, duration, done, label, updated FROM progress WHERE username=?", (user,))
     }
     favs = [r[0] for r in q("SELECT path FROM favorites WHERE username=? ORDER BY added DESC", (user,))]
-    return {"progress": progress, "favorites": favs}
+    dismissed = dict(q("SELECT path, at FROM dismissed WHERE username=?", (user,)))
+    return {"progress": progress, "favorites": favs, "dismissed": dismissed}
 
 
 class ProgressItem(BaseModel):
@@ -346,6 +349,26 @@ def set_favorite(request: Request, fav: Favorite):
         q("INSERT OR IGNORE INTO favorites (username, path, added) VALUES (?, ?, ?)", (user, fav.path, time.time()))
     else:
         q("DELETE FROM favorites WHERE username=? AND path=?", (user, fav.path))
+    return {"ok": True}
+
+
+class Dismissed(BaseModel):
+    path: str
+    at: float               # client time in ms; hidden from Continue listening until played after this
+
+
+class DismissedBatch(BaseModel):
+    items: list[Dismissed]
+
+
+@router.post("/api/dismissed")
+def set_dismissed(request: Request, batch: DismissedBatch):
+    """Remove movies or shows from Continue listening. Newest time wins."""
+    user = _require(request)
+    for it in batch.items[:500]:
+        q("""INSERT INTO dismissed (username, path, at) VALUES (?, ?, ?)
+             ON CONFLICT(username, path) DO UPDATE SET at=excluded.at WHERE excluded.at > dismissed.at""",
+          (user, it.path, it.at))
     return {"ok": True}
 
 
