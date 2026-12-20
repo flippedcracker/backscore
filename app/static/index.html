@@ -668,7 +668,9 @@ function tvHome() {
     ...cats.map(c => [tvCatLabel(c), counts[c], () => tvCategory(c)])], "show"));
   const links = document.createElement("div"); links.className = "links";
   const a = document.createElement("a"); a.textContent = "Rescan library"; a.onclick = () => rescan(a);
-  links.append(a);
+  const nMissing = shows.filter(sh => !sh.poster).length;
+  const a2 = document.createElement("a"); a2.textContent = `Shows without posters (${nMissing})`; a2.onclick = missingShowPosters;
+  links.append(a, ...(nMissing ? [" · ", a2] : []));
   nodes.push(links);
   show(...nodes);
 }
@@ -857,10 +859,11 @@ function underOverlay(view) {
 
 function route() {
   const h = location.hash.slice(1);
-  const tv = h === "tv" || h === "tvall" || h === "tvfav" || h.startsWith("tvcat=") || h.startsWith("show=");
+  const tv = h === "tv" || h === "tvall" || h === "tvnoposter" || h === "tvfav" || h.startsWith("tvcat=") || h.startsWith("show=");
   setSection(tv ? "tv" : "movies");
   if (h === "tvall") return allShows();
   if (h === "tvfav") return favoriteShows();
+  if (h === "tvnoposter") return missingShowPosters();
   if (h === "fav") return favoriteMovies();
   if (h.startsWith("tvcat=")) return tvCategory(decodeURIComponent(h.slice(6)));
   if (h.startsWith("show=")) { underOverlay(tvHome); return showDetails(decodeURIComponent(h.slice(5))); }
@@ -1078,6 +1081,24 @@ function missingPosters() {
     li.append(Object.assign(document.createElement("div"), { className: "sub",
       textContent: m.images && m.images.length ? "Images in its folder: " + m.images.join(", ") : "No images in its folder" }));
     li.onclick = () => details(m.path);
+    ul.append(li);
+  }
+  show(ul);
+}
+
+function missingShowPosters() {
+  $("q").value = "";
+  crumbs([["TV Shows", tvHome], ["Shows without posters"]]);
+  setHash("#tvnoposter");
+  const ul = document.createElement("ul");
+  const missing = shows.filter(sh => !sh.poster);
+  if (!missing.length) ul.innerHTML = '<div class="empty">Every show has a poster.</div>';
+  for (const sh of missing) {
+    const li = document.createElement("li"); li.className = "stack";
+    li.append(Object.assign(document.createElement("div"), { textContent: sh.path }));
+    li.append(Object.assign(document.createElement("div"), { className: "sub",
+      textContent: sh.images && sh.images.length ? "Images in its folder: " + sh.images.join(", ") : "No images in its folder" }));
+    li.onclick = () => showDetails(sh.path);
     ul.append(li);
   }
   show(ul);

@@ -307,6 +307,8 @@ def scan_tv():
                 "seasons": len({e["season"] for e in eps if e["season"] != 0}) or 1,
                 "episodes": len(eps),
                 "tvnfo": str(show / files["tvshow.nfo"]) if "tvshow.nfo" in files else None,
+                # For the "shows without posters" check: what images are there.
+                **({} if poster else {"images": sorted(images.values())[:6]}),
             })
     shows.sort(key=lambda x: re.sub(r"^(the|a|an)\s+", "", x["title"].lower()))
     return shows, episodes, ep_show, found_posters, found_backdrops, found_thumbs

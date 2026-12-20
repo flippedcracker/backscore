@@ -26,7 +26,9 @@ Clicking a show opens its overlay: backdrop, poster, details from
 list (with titles, plots and air dates from each episode's `.nfo`, and
 thumbnails named `<episode>-thumb.jpg`). Artwork: `poster.jpg` / `folder.jpg`
 and `fanart.jpg` in the show folder; season posters as `season01-poster.jpg`
-in the show folder or `folder.jpg` inside the season folder.
+in the show folder or `folder.jpg` inside the season folder. The TV home screen
+has a "Shows without posters" link that lists the shows it found no poster
+for, with the images it did see in each show folder.
 
 **Skip intro.** During an episode's intro a "Skip intro" button appears (or
 press S); tick "Auto-skip intros" in a show's overlay to skip them without
