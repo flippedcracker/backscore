@@ -99,10 +99,29 @@ thumbs: dict = {}       # episode path -> thumbnail image Path
 posters: dict = {}    # movie path -> poster image Path
 backdrops: dict = {}  # movie path -> fanart/backdrop image Path
 nfo_files: dict = {}  # movie path -> .nfo metadata file (Kodi/Radarr/Jellyfin style)
+logos: dict = {}      # movie or show path -> clear logo (title art, usually a transparent PNG)
 _scan_lock = threading.Lock()
 
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def is_image(p: Path) -> bool:
+    """True if the file really holds a JPEG, PNG, WebP or GIF. Libraries collect empty
+    files, files full of zeros and text saved under image names; those are skipped
+    so the next candidate (or no image) is used instead."""
+    try:
+        with open(p, "rb") as f:
+            head = f.read(12)
+    except OSError:
+        return False
+    return (head[:3] == b"\xff\xd8\xff" or head[:8] == b"\x89PNG\r\n\x1a\n"
+            or (head[:4] == b"RIFF" and head[8:12] == b"WEBP") or head[:4] == b"GIF8")
+
+
+def real_images(folder: Path, names) -> dict:
+    """lowercase filename -> filename, for the files in names that are real images."""
+    return {n.lower(): n for n in names if n.lower().endswith(IMAGE_EXTS) and is_image(folder / n)}
 GENERIC_POSTERS = ("poster", "folder", "cover", "movie", "default")
 # Artwork that is not a poster: never picked by the "only image here" fallback.
 NOT_POSTER = ("fanart", "backdrop", "background", "banner", "clearart", "clearlogo",
@@ -150,6 +169,13 @@ def find_backdrop(movie: Path, images: dict, movies_in_dir: int):
     return None
 
 
+def find_logo(movie: Path, images: dict, movies_in_dir: int):
+    stems = [f"{movie.stem}-clearlogo", f"{movie.stem}-logo"]
+    if movies_in_dir == 1:
+        stems += ["clearlogo", "logo"]
+    return pick_image(movie.parent, images, stems)
+
+
 def find_nfo(movie: Path, names: dict, movies_in_dir: int):
     for n in (f"{movie.stem}.nfo".lower(), *(("movie.nfo",) if movies_in_dir == 1 else ())):
         if n in names:
@@ -159,13 +185,13 @@ def find_nfo(movie: Path, names: dict, movies_in_dir: int):
 
 def scan_library():
     """Every movie file at any depth. Category = the top-level folder it sits under."""
-    items, found_posters, found_nfos, found_backdrops = [], {}, {}, {}
+    items, found_posters, found_nfos, found_backdrops, found_logos = [], {}, {}, {}, {}
     for root, dirs, names in os.walk(MEDIA_DIR):
         dirs[:] = [x for x in dirs if not x.startswith(".") and x.lower() not in EXTRA_DIRS]
         movies = [Path(root) / n for n in names
                   if Path(n).suffix.lower() in VIDEO_EXTS
                   and not Path(n).stem.lower().endswith(EXTRA_SUFFIXES)]
-        images = {n.lower(): n for n in names if n.lower().endswith(IMAGE_EXTS)}
+        images = real_images(Path(root), names)
         nfos = {n.lower(): n for n in names if n.lower().endswith(".nfo")}
         for p in movies:
             parts = p.relative_to(MEDIA_DIR).parts
@@ -178,6 +204,9 @@ def scan_library():
             nfo = find_nfo(p, nfos, len(movies))
             if nfo:
                 found_nfos[rel(p)] = nfo
+            logo = find_logo(p, images, len(movies))
+            if logo:
+                found_logos[rel(p)] = logo
             items.append({
                 "name": p.name,
                 "title": p.stem,
@@ -188,7 +217,7 @@ def scan_library():
                 **({} if poster else {"images": sorted(images.values())[:6]}),
             })
     items.sort(key=lambda i: i["title"].lower())
-    return items, found_posters, found_nfos, found_backdrops
+    return items, found_posters, found_nfos, found_backdrops, found_logos
 
 
 log = logging.getLogger("uvicorn.error")
@@ -231,9 +260,9 @@ def nfo_title(path: Path, root_tag: str):
 def scan_tv():
     """TV_DIR/<category>/<show>/... -> shows, their episodes, and their artwork."""
     shows, episodes, ep_show = [], {}, {}
-    found_posters, found_backdrops, found_thumbs = {}, {}, {}
+    found_posters, found_backdrops, found_thumbs, found_logos = {}, {}, {}, {}
     if not TV_DIR.is_dir():
-        return shows, episodes, ep_show, found_posters, found_backdrops, found_thumbs
+        return shows, episodes, ep_show, found_posters, found_backdrops, found_thumbs, found_logos
     for cat in sorted(TV_DIR.iterdir(), key=lambda p: p.name.lower()):
         if not cat.is_dir() or cat.name.startswith("."):
             continue
@@ -245,7 +274,7 @@ def scan_tv():
             for root, dirs, names in os.walk(show):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in EXTRA_DIRS]
                 here = Path(root)
-                images = {n.lower(): n for n in names if n.lower().endswith(IMAGE_EXTS)}
+                images = real_images(Path(root), names)
                 lower = {n.lower(): n for n in names}
                 dir_season = season_of_dir(here.name) if here != show else None
                 if dir_season is not None:  # poster inside the season folder
@@ -282,13 +311,16 @@ def scan_tv():
             episodes[show_key] = eps
 
             files = {n.lower(): n for n in os.listdir(show)}
-            images = {k: v for k, v in files.items() if k.endswith(IMAGE_EXTS)}
+            images = real_images(show, files.values())
             poster = pick_image(show, images, ("poster", "folder", "cover", "show", f"{show.name}"))
             if poster:
                 found_posters[show_key] = poster
             backdrop = pick_image(show, images, ("fanart", "backdrop", "background", "landscape"))
             if backdrop:
                 found_backdrops[show_key] = backdrop
+            logo = pick_image(show, images, ("clearlogo", "logo"))
+            if logo:
+                found_logos[show_key] = logo
             for sn in {e["season"] for e in eps}:
                 img = pick_image(show, images, (f"season{sn:02d}-poster", f"season{sn}-poster", f"season{sn:02d}",
                                                 *(("season-specials-poster", "season00-poster") if sn == 0 else ())))
@@ -311,7 +343,7 @@ def scan_tv():
                 **({} if poster else {"images": sorted(images.values())[:6]}),
             })
     shows.sort(key=lambda x: re.sub(r"^(the|a|an)\s+", "", x["title"].lower()))
-    return shows, episodes, ep_show, found_posters, found_backdrops, found_thumbs
+    return shows, episodes, ep_show, found_posters, found_backdrops, found_thumbs, found_logos
 
 
 
@@ -336,6 +368,7 @@ def save_index():
             "posters": {k: str(v) for k, v in posters.items()},
             "backdrops": {k: str(v) for k, v in backdrops.items()},
             "nfo_files": {k: str(v) for k, v in nfo_files.items()},
+            "logos": {k: str(v) for k, v in logos.items()},
         }))
         tmp.replace(INDEX_FILE)
     except OSError as e:
@@ -343,7 +376,7 @@ def save_index():
 
 
 def load_index() -> bool:
-    global posters, backdrops, nfo_files, tv_episodes, episode_show, thumbs
+    global posters, backdrops, nfo_files, tv_episodes, episode_show, thumbs, logos
     try:
         data = json.loads(INDEX_FILE.read_text())
     except (OSError, ValueError):
@@ -356,25 +389,27 @@ def load_index() -> bool:
     tv_episodes = data.get("tv_episodes", {})
     episode_show = {e["path"]: sp for sp, eps in tv_episodes.items() for e in eps}
     thumbs = {k: Path(v) for k, v in data.get("thumbs", {}).items()}
+    logos = {k: Path(v) for k, v in data.get("logos", {}).items()}
     return True
 
 
 def run_scan():
     """Scan the library (one scan at a time), save the index, then pre-make small posters."""
-    global posters, nfo_files, backdrops, tv_episodes, episode_show, thumbs
+    global posters, nfo_files, backdrops, tv_episodes, episode_show, thumbs, logos
     if not _scan_lock.acquire(blocking=False):
         return
     try:
         state["scanning"] = True
         started = time.time()
-        items, found_posters, found_nfos, found_backdrops = scan_library()
+        items, found_posters, found_nfos, found_backdrops, found_logos = scan_library()
         for it in items:
             it["poster"] = art_version(found_posters[it["path"]]) if it["path"] in found_posters else 0
-        shows, eps, ep_show, tv_posters, tv_backdrops, tv_thumbs = scan_tv()
+        shows, eps, ep_show, tv_posters, tv_backdrops, tv_thumbs, tv_logos = scan_tv()
         # Swap whole objects so requests during a rescan never see a half-built map.
         posters = {**found_posters, **tv_posters}
         backdrops = {**found_backdrops, **tv_backdrops}
         nfo_files, tv_episodes, episode_show, thumbs = found_nfos, eps, ep_show, tv_thumbs
+        logos = {**found_logos, **tv_logos}
         state["items"], state["shows"], state["scanned_at"] = items, shows, time.time()
         save_index()
         log.info("Library scan: %d movies, %d shows, %d episodes in %.1fs",
@@ -432,9 +467,46 @@ def _season_of(path: str):
     return [x["path"] for x in eps if e and x["season"] == e["season"]] or None
 
 
+CURATOR_URL = os.environ.get("CURATOR_URL", "").strip().rstrip("/")
+CURATOR_API_KEY = os.environ.get("CURATOR_API_KEY", "").strip()
+# "off": only use Curator's markers and never fingerprint audio here.
+INTRO_DETECTION = os.environ.get("INTRO_DETECTION", "on").strip().lower() != "off"
+_curator_cache: dict = {}  # episode path -> (time, answer)
+
+
+def curator_markers(path: str):
+    """Curator's markers for an episode ({"intro": {...} or None, "pending": bool, ...}), or None
+    if Curator isn't set up or can't be reached. Paths under TV_DIR are the same in both apps
+    when both mount the same TV share."""
+    if not (CURATOR_URL and CURATOR_API_KEY and path.startswith(TV_PREFIX)):
+        return None
+    hit = _curator_cache.get(path)
+    if hit and time.time() - hit[0] < (600 if hit[1].get("intro") else 60):
+        return hit[1]
+    import urllib.parse
+    import urllib.request
+    url = f"{CURATOR_URL}/api/markers?path={urllib.parse.quote(path[len(TV_PREFIX):])}"
+    try:
+        req = urllib.request.Request(url, headers={"X-Api-Key": CURATOR_API_KEY, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            answer = json.loads(r.read())
+    except Exception as e:  # Curator down or misconfigured: fall back to our own detection
+        log.debug("Curator markers unavailable for %s: %s", path, e)
+        return None
+    _curator_cache[path] = (time.time(), answer)
+    return answer
+
+
 @app.get("/api/intro")
 def intro(path: str):
-    """Where the intro of a TV episode is. 'pending' while its season is being analysed."""
+    """Where the intro of a TV episode is. 'pending' while its season is being analysed.
+    Curator's markers come first; BackScore's own detection is the fallback."""
+    cm = curator_markers(path)
+    if cm and cm.get("intro"):
+        i = cm["intro"]
+        return {"status": "ok", "start": i["start"], "end": i["end"], "source": "curator:" + (i.get("source") or "")}
+    if not INTRO_DETECTION:
+        return {"status": "pending" if cm and cm.get("pending") else "none"}
     season = _season_of(path)
     if not season or intro_finder is None:
         return {"status": "none"}
@@ -450,7 +522,7 @@ def intro(path: str):
 def intro_prepare(path: str):
     """Start analysing an episode's season ahead of time (when its show is opened)."""
     season = _season_of(path)
-    if season and intro_finder is not None:
+    if season and intro_finder is not None and INTRO_DETECTION:
         intro_finder.queue_season(season)
     return {"ok": True}
 
@@ -481,6 +553,7 @@ def show_details(path: str):
         "season_count": sh["seasons"],
         "colors": accent_of(posters.get(path)),
         "backdrop": art_version(backdrops[path]) if path in backdrops else 0,
+        "logo": art_version(logos[path]) if path in logos else 0,
         "meta": meta,
         "seasons": [{
             "season": n, "name": "Specials" if n == 0 else f"Season {n}",
@@ -501,18 +574,21 @@ def resized(src: Path, size: str, fmt: str = "webp") -> Path:
     width = IMAGE_WIDTHS[size]
     st = src.stat()
     key = hashlib.sha1(f"{src}|{st.st_mtime_ns}|{st.st_size}|{width}".encode()).hexdigest()
-    out = IMAGE_CACHE / key[:2] / f"{key}.{'jpg' if fmt == 'jpg' else 'webp'}"
+    ext = fmt if fmt in ("jpg", "png") else "webp"
+    out = IMAGE_CACHE / key[:2] / f"{key}.{ext}"
     if out.exists():
         return out
     with Image.open(src) as im:
         im.draft("RGB", (width, width * 2))  # lets big JPEGs decode at reduced size: much faster
-        im = ImageOps.exif_transpose(im).convert("RGB")
+        im = ImageOps.exif_transpose(im).convert("RGBA" if fmt == "png" else "RGB")
         if im.width > width:
             im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(out.name + f".{threading.get_ident()}.tmp")
         if fmt == "jpg":
             im.save(tmp, "JPEG", quality=85, optimize=False)
+        elif fmt == "png":  # clear logos: keep the transparency
+            im.save(tmp, "PNG", optimize=False)
         else:
             im.save(tmp, "WEBP", quality=80, method=4)
         tmp.replace(out)
@@ -605,6 +681,11 @@ def thumb(path: str, size: str = "", v: str = ""):
     return _image(thumbs, path, size, bool(v))
 
 
+@app.get("/api/logo")
+def logo(path: str, size: str = "", v: str = ""):
+    return _image(logos, path, size, bool(v), "png")
+
+
 @app.get("/api/backdrop")
 def backdrop(path: str, size: str = "", v: str = ""):
     return _image(backdrops, path, size, bool(v))
@@ -691,6 +772,7 @@ async def info(path: str):
             "art_path": show_key,
             "poster": art_version(posters[show_key]) if show_key in posters else 0,
             "backdrop": art_version(backdrops[show_key]) if show_key in backdrops else 0,
+            "logo": art_version(logos[show_key]) if show_key in logos else 0,
             "meta": {**meta, "title": meta.get("title") or e.get("title")},
             "show": {"path": show_key, "title": sh.get("title")},
             "season": e.get("season"), "episode": e.get("episode"),
@@ -704,6 +786,7 @@ async def info(path: str):
         "name": f.name, "path": key, "duration": duration, "tracks": tracks, "art_path": key,
         "poster": art_version(posters[key]) if key in posters else 0,
         "backdrop": art_version(backdrops[key]) if key in backdrops else 0, "meta": read_nfo(nfo) if nfo else {},
+        "logo": art_version(logos[key]) if key in logos else 0,
         "colors": accent_of(posters.get(key)), "chapters": chapters,
     }
 

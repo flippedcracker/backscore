@@ -40,6 +40,13 @@ time you open the show or play one of its episodes; it takes roughly a few
 seconds per episode. Results are kept in `/cache/intros.json`. A season with a
 single episode, or one without a repeated theme, gets no button.
 
+**Intros from Curator.** If `CURATOR_URL` and `CURATOR_API_KEY` are set,
+BackScore asks [Curator](https://github.com/flippedcracker/curator) for an
+episode's intro first and uses its own detection only when Curator has none.
+Mount the same TV share in both apps (e.g. `/mnt/user/television`) so their
+episode paths match. Set `INTRO_DETECTION=off` to use only Curator's markers
+and never fingerprint audio in BackScore.
+
 When an episode ends the next one starts automatically. An episode counts as
 listened once you reach its last minute. The TV tab only appears when `/tv` is
 mounted and has shows in it.
@@ -149,6 +156,9 @@ Without compose: `docker build -t backscore .` then
 | `AUTH_SESSION_DAYS` | `90` | How long a sign-in lasts on a device |
 | `AUTH_HEADER_USER` / `_NAME` / `_EMAIL` / `_GROUPS` | `Remote-User` … | Header names, if your proxy uses different ones |
 | `SESSION_SECRET` | (generated) | Key that signs session cookies. Generated into `/data/session.key` if not set |
+| `CURATOR_URL` | (empty) | Curator's address, e.g. `http://192.168.1.10:8098`, to use its intro markers |
+| `CURATOR_API_KEY` | (empty) | The marker API key from Curator's Settings |
+| `INTRO_DETECTION` | `on` | `off`: don't detect intros here; use only Curator's markers |
 
 ## Profiles and sign-in (optional, Authelia)
 
@@ -328,6 +338,12 @@ choice is remembered per browser). A poster is found next to each movie as
 `<movie name>-poster.jpg` or `<movie name>.jpg`, or as `poster.jpg`,
 `folder.jpg`, `cover.jpg` or `movie.jpg` when the folder holds only that one
 movie (the usual Radarr / Plex / Jellyfin layout). `.png` and `.webp` work too.
+Only real images count: an empty file, a file of zeros or text saved under an
+image name is skipped, and the next name on the list is tried.
+
+Clear logos (`clearlogo.png`, or `<movie name>-clearlogo.png` next to a movie
+that shares its folder) replace the title text in the details overlay and in
+Now Playing. For a TV episode, the show's logo appears above the episode title.
 Movies without one get a plain title card. If the folder holds only that movie,
 any image with "poster" or "cover" in its name, or its only non-fanart image,
 is used too. The home screen has a "Movies without posters" link that lists

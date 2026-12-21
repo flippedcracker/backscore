@@ -93,6 +93,9 @@
   .sheet .art { width:200px; flex:none; box-shadow:0 14px 40px rgba(0,0,0,.55); border-color:rgba(255,255,255,.12); }
   .sheet .info { flex:1; min-width:0; padding-top:96px; }
   .sheet h3 { font-size:30px; line-height:1.15; margin:0 0 8px; text-shadow:0 2px 12px rgba(0,0,0,.6); }
+  /* Clear logo in place of the title text */
+  .sheet h3 img.logo { display:block; max-width:min(420px, 100%); max-height:110px; object-fit:contain; object-position:left bottom;
+                       filter:drop-shadow(0 2px 10px rgba(0,0,0,.6)); margin-bottom:4px; }
   .sheet .facts { display:flex; flex-wrap:wrap; gap:6px 14px; color:#c9c6c1; font-size:14px; }
   .sheet .facts span + span::before { content:"·"; margin-right:14px; color:var(--dim); }
   @media (max-width: 640px) { .sheet .facts span + span::before { content:none; } .sheet .facts { gap:4px 12px; } }
@@ -171,6 +174,7 @@
     .sheet .art { width:150px; }
     .sheet .info { padding-top:0; width:100%; }
     .sheet h3 { font-size:24px; text-align:center; }
+    .sheet h3 img.logo { margin:0 auto 4px; object-position:center bottom; max-height:90px; }
     .sheet .facts, .sheet .chips, .sheet .actions { justify-content:center; }
     .sheet .progress { margin-left:auto; margin-right:auto; }
     .episodes { padding:0 12px 24px; }
@@ -240,6 +244,9 @@
                    text-align:center; padding:16px; color:var(--dim); font-size:20px; font-weight:700; transition:transform .25s; }
   #nowplaying.paused .np-art .cover { transform:scale(.94); }
   .np-title { font-size:22px; font-weight:700; line-height:1.2; }
+  .np-logo { display:block; max-width:min(340px, 100%); max-height:80px; object-fit:contain; object-position:left bottom;
+             margin-bottom:10px; filter:drop-shadow(0 2px 10px rgba(0,0,0,.6)); }
+  .np-logo[hidden] { display:none; }
   .np-sub { color:#bdbab5; font-size:14px; margin-top:4px; }
   .np-progress { position:relative; }
   .np-track { position:relative; height:22px; display:flex; align-items:center; }
@@ -390,7 +397,7 @@
       </button>
     </div>
     <div class="np-art"><div class="cover" id="np-cover"></div></div>
-    <div class="np-meta"><div class="np-title" id="np-title"></div><div class="np-sub" id="np-sub"></div></div>
+    <div class="np-meta"><img class="np-logo" id="np-logo" alt="" hidden><div class="np-title" id="np-title"></div><div class="np-sub" id="np-sub"></div></div>
     <div class="np-progress">
       <div class="np-track" id="np-track"><input id="np-seek" type="range" min="0" max="0" step="1" value="0" aria-label="Position"></div>
       <div class="np-times"><span id="np-cur">0:00</span><span id="np-chapter"></span><span id="np-left">-0:00</span></div>
@@ -787,6 +794,18 @@ $("q").oninput = () => {
 
 // Resized, cache-forever image URL (v changes when the image file changes).
 const artUrl = (kind, path, size, v) => `/api/${kind}?path=${enc(path)}&size=${size}&v=${v || 0}`;
+// A heading showing the clear logo when there is one, falling back to the title text.
+function titleHeading(title, path, logoV) {
+  const h = document.createElement("h3");
+  h.textContent = title;
+  if (logoV) {
+    const img = document.createElement("img");
+    img.className = "logo"; img.alt = title; img.src = artUrl("logo", path, "m", logoV);
+    img.onerror = () => { h.textContent = title; };
+    h.replaceChildren(img);
+  }
+  return h;
+}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const notice = text => show(Object.assign(document.createElement("div"), { className: "empty", textContent: text }));
@@ -1002,7 +1021,7 @@ async function details(path) {
     img.onerror = () => img.remove(); art.append(img);
   }
   const text = el("div", "info");
-  text.append(el("h3", "", title));
+  text.append(titleHeading(title, path, info.logo));
   const facts = el("div", "facts");
   for (const f of [year, fmt(info.duration), meta.mpaa, meta.rating ? `★ ${meta.rating}` : ""].filter(Boolean)) facts.append(el("span", "", f));
   text.append(facts);
@@ -1155,7 +1174,7 @@ async function showDetails(path, season) {
     img.onerror = () => img.remove(); art.append(img);
   }
   const text = el("div", "info");
-  text.append(el("h3", "", d.title));
+  text.append(titleHeading(d.title, path, d.logo));
   const facts = el("div", "facts");
   for (const f of [d.year, plural(d.season_count, "season"), plural(d.episodes, "episode"), meta.mpaa, meta.studio,
                    meta.rating ? `★ ${meta.rating}` : ""].filter(Boolean)) facts.append(el("span", "", f));
@@ -1741,6 +1760,16 @@ function renderNowPlaying() {
   const bg = current.backdrop ? artUrl("backdrop", art, "l", current.backdrop) : current.poster ? artUrl("poster", art, "s", current.poster) : "";
   $("np-bg").style.backgroundImage = bg ? `url("${bg}")` : "";
   $("np-title").textContent = title;
+  // Clear logo: replaces a movie's title; for an episode it shows the show above the episode title.
+  const logo = $("np-logo"), logoSrc = current.logo ? artUrl("logo", art, "m", current.logo) : "";
+  if (logo.dataset.src !== logoSrc) {
+    logo.dataset.src = logoSrc;
+    logo.hidden = true;
+    if (logoSrc) { logo.onload = () => { logo.hidden = false; $("np-title").hidden = !current.show; }; logo.onerror = () => { logo.hidden = true; $("np-title").hidden = false; }; logo.src = logoSrc; }
+    else logo.removeAttribute("src");
+  }
+  if (!logoSrc) $("np-title").hidden = false;
+  logo.alt = current.show ? current.show.title || "" : title;
   const meta = current.meta || {};
   $("np-sub").textContent = current.show
     ? [current.show.title, epCode(current)].join(" · ")
