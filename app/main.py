@@ -8,6 +8,7 @@ import threading
 import time
 import hashlib
 import logging
+import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -467,46 +468,39 @@ def _season_of(path: str):
     return [x["path"] for x in eps if e and x["season"] == e["season"]] or None
 
 
-CURATOR_URL = os.environ.get("CURATOR_URL", "").strip().rstrip("/")
-CURATOR_API_KEY = os.environ.get("CURATOR_API_KEY", "").strip()
-# "off": only use Curator's markers and never fingerprint audio here.
+# "off": never fingerprint audio here; only use intro markers stored in the episode .nfo files.
 INTRO_DETECTION = os.environ.get("INTRO_DETECTION", "on").strip().lower() != "off"
-_curator_cache: dict = {}  # episode path -> (time, answer)
+NFO_MARKERS_RE = re.compile(r"<curator>(.*?)</curator>", re.S)
 
 
-def curator_markers(path: str):
-    """Curator's markers for an episode ({"intro": {...} or None, "pending": bool, ...}), or None
-    if Curator isn't set up or can't be reached. Paths under TV_DIR are the same in both apps
-    when both mount the same TV share."""
-    if not (CURATOR_URL and CURATOR_API_KEY and path.startswith(TV_PREFIX)):
+def nfo_intro(path: str):
+    """The intro marker stored in an episode's .nfo by Curator, or None:
+        <curator><intro start="0.0" end="31.3" source="detected"/></curator>"""
+    show_key = episode_show.get(path)
+    e = next((x for x in tv_episodes.get(show_key, []) if x["path"] == path), None) if show_key else None
+    if not e or not e.get("nfo"):
         return None
-    hit = _curator_cache.get(path)
-    if hit and time.time() - hit[0] < (600 if hit[1].get("intro") else 60):
-        return hit[1]
-    import urllib.parse
-    import urllib.request
-    url = f"{CURATOR_URL}/api/markers?path={urllib.parse.quote(path[len(TV_PREFIX):])}"
     try:
-        req = urllib.request.Request(url, headers={"X-Api-Key": CURATOR_API_KEY, "Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=3) as r:
-            answer = json.loads(r.read())
-    except Exception as e:  # Curator down or misconfigured: fall back to our own detection
-        log.debug("Curator markers unavailable for %s: %s", path, e)
+        m = NFO_MARKERS_RE.search(Path(e["nfo"]).read_text(errors="replace"))
+        el = ET.fromstring(f"<curator>{m.group(1)}</curator>").find("intro") if m else None
+        if el is None:
+            return None
+        start, end = float(el.get("start")), float(el.get("end"))
+    except (OSError, ET.ParseError, TypeError, ValueError):
         return None
-    _curator_cache[path] = (time.time(), answer)
-    return answer
+    return {"start": start, "end": end, "source": "nfo:" + (el.get("source") or "")} if end > start else None
 
 
 @app.get("/api/intro")
 def intro(path: str):
     """Where the intro of a TV episode is. 'pending' while its season is being analysed.
-    Curator's markers come first; BackScore's own detection is the fallback."""
-    cm = curator_markers(path)
-    if cm and cm.get("intro"):
-        i = cm["intro"]
-        return {"status": "ok", "start": i["start"], "end": i["end"], "source": "curator:" + (i.get("source") or "")}
+    A marker in the episode's .nfo (written by Curator) comes first; BackScore's own
+    detection is the fallback."""
+    hit = nfo_intro(path)
+    if hit:
+        return {"status": "ok", **hit}
     if not INTRO_DETECTION:
-        return {"status": "pending" if cm and cm.get("pending") else "none"}
+        return {"status": "none"}
     season = _season_of(path)
     if not season or intro_finder is None:
         return {"status": "none"}

@@ -40,12 +40,21 @@ time you open the show or play one of its episodes; it takes roughly a few
 seconds per episode. Results are kept in `/cache/intros.json`. A season with a
 single episode, or one without a repeated theme, gets no button.
 
-**Intros from Curator.** If `CURATOR_URL` and `CURATOR_API_KEY` are set,
-BackScore asks [Curator](https://github.com/flippedcracker/curator) for an
-episode's intro first and uses its own detection only when Curator has none.
-Mount the same TV share in both apps (e.g. `/mnt/user/television`) so their
-episode paths match. Set `INTRO_DETECTION=off` to use only Curator's markers
-and never fingerprint audio in BackScore.
+**Intros from the .nfo.** If an episode's `.nfo` holds an intro marker,
+BackScore uses it and skips its own detection for that episode.
+[Curator](https://github.com/flippedcracker/curator) writes these markers:
+
+```xml
+<episodedetails>
+  …
+  <curator>
+    <intro start="0.0" end="31.3" source="detected"/>
+  </curator>
+</episodedetails>
+```
+
+Set `INTRO_DETECTION=off` to use only markers from `.nfo` files and never
+fingerprint audio in BackScore.
 
 When an episode ends the next one starts automatically. An episode counts as
 listened once you reach its last minute. The TV tab only appears when `/tv` is
@@ -156,9 +165,7 @@ Without compose: `docker build -t backscore .` then
 | `AUTH_SESSION_DAYS` | `90` | How long a sign-in lasts on a device |
 | `AUTH_HEADER_USER` / `_NAME` / `_EMAIL` / `_GROUPS` | `Remote-User` … | Header names, if your proxy uses different ones |
 | `SESSION_SECRET` | (generated) | Key that signs session cookies. Generated into `/data/session.key` if not set |
-| `CURATOR_URL` | (empty) | Curator's address, e.g. `http://192.168.1.10:8098`, to use its intro markers |
-| `CURATOR_API_KEY` | (empty) | The marker API key from Curator's Settings |
-| `INTRO_DETECTION` | `on` | `off`: don't detect intros here; use only Curator's markers |
+| `INTRO_DETECTION` | `on` | `off`: don't detect intros here; use only intro markers in the episode `.nfo` files |
 
 ## Profiles and sign-in (optional, Authelia)
 
