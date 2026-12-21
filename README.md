@@ -49,15 +49,24 @@ BackScore uses it and skips its own detection for that episode.
   …
   <curator>
     <intro start="0.0" end="31.3" source="detected"/>
+    <credits start="2712.4" end="2771.0" source="detected"/>
   </curator>
 </episodedetails>
 ```
+
+**Skip credits.** If the `.nfo` also holds a credits marker, a button appears
+when the end credits start (or press S). When the credits run to the end of
+the file it reads "Next episode" and goes straight on to it; when there's a
+scene after them it reads "Skip credits" and jumps to that scene. Tick
+"Auto-skip credits" in a show's overlay to do this without asking. BackScore
+doesn't look for credits itself: they come only from the `.nfo`.
 
 Set `INTRO_DETECTION=off` to use only markers from `.nfo` files and never
 fingerprint audio in BackScore.
 
 When an episode ends the next one starts automatically. An episode counts as
-listened once you reach its last minute. The TV tab only appears when `/tv` is
+listened once you reach its end credits (when the `.nfo` marks them) or its
+last minute. The TV tab only appears when `/tv` is
 mounted and has shows in it.
 
 ## Now Playing, colors and lock screen
@@ -99,7 +108,7 @@ mounted and has shows in it.
 | Shift + ← / → | Back / forward 30 seconds |
 | ↑ / ↓ | Volume up / down |
 | M | Mute / unmute |
-| S | Skip intro (while the button is showing) |
+| S | Skip intro, or skip credits (while the button is showing) |
 | Esc | Close the details overlay |
 
 ## Run on Unraid

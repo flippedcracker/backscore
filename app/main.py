@@ -473,43 +473,57 @@ INTRO_DETECTION = os.environ.get("INTRO_DETECTION", "on").strip().lower() != "of
 NFO_MARKERS_RE = re.compile(r"<curator>(.*?)</curator>", re.S)
 
 
-def nfo_intro(path: str):
-    """The intro marker stored in an episode's .nfo by Curator, or None:
-        <curator><intro start="0.0" end="31.3" source="detected"/></curator>"""
+def nfo_markers(path: str) -> dict:
+    """The markers Curator stored in an episode's .nfo, e.g. {"intro": {...}, "credits": {...}}:
+        <curator><intro start="0.0" end="31.3" source="detected"/>
+                 <credits start="2712.1" end="2731.2" source="detected"/></curator>"""
     show_key = episode_show.get(path)
     e = next((x for x in tv_episodes.get(show_key, []) if x["path"] == path), None) if show_key else None
     if not e or not e.get("nfo"):
-        return None
+        return {}
     try:
         m = NFO_MARKERS_RE.search(Path(e["nfo"]).read_text(errors="replace"))
-        el = ET.fromstring(f"<curator>{m.group(1)}</curator>").find("intro") if m else None
-        if el is None:
-            return None
-        start, end = float(el.get("start")), float(el.get("end"))
-    except (OSError, ET.ParseError, TypeError, ValueError):
-        return None
-    return {"start": start, "end": end, "source": "nfo:" + (el.get("source") or "")} if end > start else None
+        block = ET.fromstring(f"<curator>{m.group(1)}</curator>") if m else None
+    except (OSError, ET.ParseError):
+        return {}
+    out = {}
+    for kind in ("intro", "credits"):
+        el = block.find(kind) if block is not None else None
+        try:
+            start, end = float(el.get("start")), float(el.get("end"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if end > start:
+            out[kind] = {"start": start, "end": end, "source": "nfo:" + (el.get("source") or "")}
+    return out
+
+
+def nfo_intro(path: str):
+    return nfo_markers(path).get("intro")
 
 
 @app.get("/api/intro")
 def intro(path: str):
     """Where the intro of a TV episode is. 'pending' while its season is being analysed.
     A marker in the episode's .nfo (written by Curator) comes first; BackScore's own
-    detection is the fallback."""
-    hit = nfo_intro(path)
+    detection is the fallback. "credits" is the end-credits marker from the .nfo, or null
+    (BackScore doesn't detect credits itself)."""
+    marks = nfo_markers(path)
+    credits = marks.get("credits")
+    hit = marks.get("intro")
     if hit:
-        return {"status": "ok", **hit}
+        return {"status": "ok", **hit, "credits": credits}
     if not INTRO_DETECTION:
-        return {"status": "none"}
+        return {"status": "none", "credits": credits}
     season = _season_of(path)
     if not season or intro_finder is None:
-        return {"status": "none"}
+        return {"status": "none", "credits": credits}
     hit = intro_finder.get(path, season)
     if hit is None:
-        return {"status": "pending"}
+        return {"status": "pending", "credits": credits}
     if hit.get("start") is None:
-        return {"status": "none"}
-    return {"status": "ok", "start": hit["start"], "end": hit["end"], "source": hit["source"]}
+        return {"status": "none", "credits": credits}
+    return {"status": "ok", "start": hit["start"], "end": hit["end"], "source": hit["source"], "credits": credits}
 
 
 @app.post("/api/intro/prepare")

@@ -289,12 +289,12 @@
     .np-title { font-size:30px; }
   }
   .vol { display:flex; align-items:center; }
-  #skipintro { position:absolute; right:20px; bottom:calc(100% + 14px); display:flex; align-items:center; gap:8px;
+  #skipintro, #skipcredits { position:absolute; right:20px; bottom:calc(100% + 14px); display:flex; align-items:center; gap:8px;
                background:rgba(240,238,234,.95); color:#16181c; border:none; border-radius:10px; padding:10px 16px;
                font-size:14px; font-weight:700; box-shadow:0 8px 24px rgba(0,0,0,.45); }
-  #skipintro[hidden] { display:none; }
-  #skipintro svg { width:16px; height:16px; fill:currentColor; }
-  #skipintro:hover { background:#fff; }
+  #skipintro[hidden], #skipcredits[hidden] { display:none; }
+  #skipintro svg, #skipcredits svg { width:16px; height:16px; fill:currentColor; }
+  #skipintro:hover, #skipcredits:hover { background:#fff; }
   .autoskip { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--dim); cursor:pointer; margin-left:auto; }
   .autoskip input { accent-color:var(--accent); width:16px; height:16px; }
   .season-tabs { align-items:center; }
@@ -339,6 +339,7 @@
 
 <div id="player">
   <button id="skipintro" hidden title="Skip intro (S)">Skip intro <svg viewBox="0 0 24 24"><path d="M5 5v14l9-7zM14 5v14l9-7z"/></svg></button>
+  <button id="skipcredits" hidden title="Skip credits (S)"><span>Skip credits</span> <svg viewBox="0 0 24 24"><path d="M5 5v14l9-7zM14 5v14l9-7z"/></svg></button>
   <input id="seek" type="range" min="0" max="0" step="1" value="0" aria-label="Position">
   <div class="bar">
     <div class="np" id="np-open" title="Open Now Playing" role="button" tabindex="0">
@@ -1078,6 +1079,7 @@ document.addEventListener("keydown", e => {
     setVolume(Number($("volume").value) + (e.key === "ArrowUp" ? 0.1 : -0.1));
   } else if (e.code === "KeyS") {
     if (!$("skipintro").hidden) skipIntro();
+    else if (!$("skipcredits").hidden) skipCredits();
   } else if (e.code === "KeyM") {
     $("mute").click();
   } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -1256,7 +1258,12 @@ function renderShowOverlay() {
   const cb = el("input"); cb.type = "checkbox"; cb.checked = autoSkip();
   cb.onchange = () => localStorage.setItem("autoskip", cb.checked ? "1" : "");
   auto.append(cb, "Auto-skip intros");
-  tabs.append(auto);
+  const autoC = el("label", "autoskip"); autoC.title = "When the end credits start, go on to the next episode (or past the credits to a scene after them)";
+  autoC.style.marginLeft = "0";
+  const cbC = el("input"); cbC.type = "checkbox"; cbC.checked = autoSkipCredits();
+  cbC.onchange = () => localStorage.setItem("autoskipcredits", cbC.checked ? "1" : "");
+  autoC.append(cbC, "Auto-skip credits");
+  tabs.append(auto, autoC);
 
   // Episodes of the chosen season
   const list = $("ov-episodes"); list.innerHTML = "";
@@ -1351,6 +1358,7 @@ async function open(path, info, startAt) {
     localStorage.setItem("eplabel:" + path, epCode(current));
   }
   intro = null; introSkipped = false; $("skipintro").hidden = true;
+  credits = null; creditsSkipped = false; $("skipcredits").hidden = true;
   if (current.show) fetchIntro(current.path);
   retries = 0;
   load(startAt !== undefined ? startAt : (saved > 5 && saved < current.duration - 30 ? saved - 3 : 0));
@@ -1366,8 +1374,8 @@ function save() {
     localStorage.setItem("last:" + current.path, Date.now());
     localStorage.setItem("dur:" + current.path, Math.floor(current.duration));
     if (current.show) localStorage.setItem("eplabel:" + current.path, epCode(current));
-    // Within the last minute (end credits) counts as finished.
-    if (current.duration && pos() > current.duration - 60) markDone(current);
+    // Reaching the end credits (or, without a credits marker, the last minute) counts as finished.
+    if (current.duration && (pos() > current.duration - 60 || (credits && pos() >= credits.start))) markDone(current);
     queueSync(current.path);
   }
 }
@@ -1383,6 +1391,7 @@ async function fetchIntro(path) {
     let r;
     try { r = await api("/api/intro?path=" + enc(path)); } catch { return; }
     if (!current || current.path !== path) return;
+    if (r.credits && !credits) { credits = r.credits; tick(); renderNowPlaying(); }
     if (r.status === "ok") { intro = r; tick(); renderNowPlaying(); return; }
     if (r.status !== "pending") return;
     await sleep(10000);
@@ -1409,6 +1418,47 @@ function introTick() {
   if (!inIntro && intro && pos() < intro.start) introSkipped = false;  // rewound before it: allow again
 }
 
+// ---- skip credits (TV) ----
+let credits = null;        // { start, end } of the end credits, from the episode's .nfo
+let creditsSkipped = false;
+const autoSkipCredits = () => localStorage.getItem("autoskipcredits") === "1";
+// A scene after the credits: skipping goes to it. Otherwise it goes on to the next episode.
+const afterCredits = () => credits && current && credits.end < current.duration - 5;
+
+function skipCredits() {
+  if (!credits || !current) return;
+  creditsSkipped = true;
+  $("skipcredits").hidden = true;
+  if (afterCredits()) return seekTo(credits.end);
+  markDone(current);
+  if (current.show && current.next) return open(current.next, undefined, 0);
+  seekTo(Math.max(credits.end, current.duration - 0.5));   // last episode: play out the final moment
+}
+$("skipcredits").onclick = skipCredits;
+
+function creditsTick() {
+  const inCredits = credits && !dragging && pos() >= credits.start && pos() < credits.end - 1;
+  if (inCredits && autoSkipCredits() && !creditsSkipped && !audio.paused) {
+    const msg = afterCredits() || !current.next ? "Skipped credits" : "Skipped credits: next episode";
+    const show = () => {
+      $("status").textContent = msg;
+      setTimeout(() => { if ($("status").textContent === msg) $("status").textContent = ""; }, 3000);
+    };
+    skipCredits();
+    // Loading the next episode, or seeking, ends in a "playing" event that clears the status: show it again then.
+    show();
+    audio.addEventListener("playing", show, { once: true });
+    return;
+  }
+  if (inCredits) {
+    const next = !afterCredits() && current.show && current.next;
+    $("skipcredits").querySelector("span").textContent = next ? "Next episode" : "Skip credits";
+    $("skipcredits").title = (next ? "Next episode" : "Skip credits") + " (S)";
+  }
+  $("skipcredits").hidden = !inCredits;
+  if (!inCredits && credits && pos() < credits.start) creditsSkipped = false;  // rewound before them: allow again
+}
+
 function markDone(item) {
   viewStale = true;
   localStorage.setItem("done:" + item.path, "1");
@@ -1425,6 +1475,7 @@ function tick() {
   $("cur").textContent = fmt(dragging ? $("seek").value : pos());
   $("seek").style.setProperty("--pct", (current.duration ? $("seek").value / current.duration * 100 : 0) + "%");
   introTick();
+  creditsTick();
   npTick();
   updatePositionState(false);
   const label = audio.paused ? "Play" : "Pause";
@@ -1786,9 +1837,10 @@ function renderNowPlaying() {
     const m = document.createElement("div"); m.className = "np-mark"; m.style.left = pct(c.start); m.title = c.title;
     track.append(m);
   }
-  if (intro) {
-    const b = document.createElement("div"); b.className = "np-band"; b.title = "Intro";
-    b.style.left = pct(intro.start); b.style.width = pct(intro.end - intro.start);
+  for (const [m, label] of [[intro, "Intro"], [credits, "Credits"]]) {
+    if (!m) continue;
+    const b = document.createElement("div"); b.className = "np-band"; b.title = label;
+    b.style.left = pct(m.start); b.style.width = pct(m.end - m.start);
     track.append(b);
   }
   $("np-chbtn").style.visibility = (current.chapters || []).length ? "visible" : "hidden";
@@ -1808,7 +1860,8 @@ function npTick() {
   $("np-left").textContent = "-" + fmt(Math.max(0, current.duration - t));
   const i = chapterIndex(t);
   const inIntro = intro && t >= intro.start && t < intro.end;
-  $("np-chapter").textContent = inIntro ? "Intro" : i >= 0 ? current.chapters[i].title : "";
+  const inCredits = credits && t >= credits.start && t < credits.end;
+  $("np-chapter").textContent = inIntro ? "Intro" : inCredits ? "Credits" : i >= 0 ? current.chapters[i].title : "";
   $("np-play").classList.toggle("on", !audio.paused);
   $("np-play").title = (audio.paused ? "Play" : "Pause") + " (Space)";
   $("nowplaying").classList.toggle("paused", audio.paused);
