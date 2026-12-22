@@ -454,8 +454,15 @@ def startup():
 
 @app.get("/api/library")
 def library():
-    shows = [{k: v for k, v in sh.items() if k != "tvnfo"} for sh in state["shows"]]
-    return {"items": state["items"], "shows": shows, "tv_enabled": TV_DIR.is_dir(),
+    # Read poster versions now, not from the last scan, so a replaced poster
+    # shows up in the grid as soon as the page reloads the library.
+    def live_poster(entry):
+        img = posters.get(entry["path"])
+        return art_version(img) if img else 0
+    items = [{**it, "poster": live_poster(it)} for it in state["items"]]
+    shows = [{**{k: v for k, v in sh.items() if k != "tvnfo"}, "poster": live_poster(sh)}
+             for sh in state["shows"]]
+    return {"items": items, "shows": shows, "tv_enabled": TV_DIR.is_dir(),
             "scanned_at": state["scanned_at"], "scanning": state["scanning"]}
 
 
